@@ -1,0 +1,26 @@
+name: Import verified CrewCheckout source
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'Expat-Q/CrewCheckout' && github.actor == 'Expat-Q'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the original archive and commit its source tree
+        run: |
+          set -eu
+          test -f CrewCheckout-source.zip || exit 0
+          echo 'b6c634b414ad962390ea26c77f34152c0a892e97f47b1526b9fc69a4f36545e7  CrewCheckout-source.zip' | sha256sum -c -
+          unzip -oq CrewCheckout-source.zip
+          git rm CrewCheckout-source.zip
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import CrewCheckout testnet application and deployment configuration'
+          git push origin HEAD:main
