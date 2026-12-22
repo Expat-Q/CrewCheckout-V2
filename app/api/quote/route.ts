@@ -1,0 +1,37 @@
+import { pilotLimits } from '../../../service/pilot-limits.mjs'
+import { quote } from '../../../service/stellar.mjs'
+export const runtime = 'nodejs'
+const permit = pilotLimits({ quote: 120 })
+export async function GET(req: Request) {
+  const site = req.headers.get('sec-fetch-site')
+  if (site && site !== 'same-origin' && site !== 'none')
+    return Response.json(
+      { error: 'Open the original checkout link.' },
+      { status: 403 },
+    )
+  const amount = new URL(req.url).searchParams.get('amount') || ''
+  if (!/^(0|[1-9]\d{0,11})(\.\d{1,7})?$/.test(amount) || Number(amount) <= 0)
+    return Response.json({ error: 'Enter a valid amount.' }, { status: 400 })
+  const budget = permit('quote', req)
+  if (!budget.allowed)
+    return Response.json(
+      { error: 'Too many requests. Try again in a minute.' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(60 - (Math.floor(Date.now() / 1000) % 60)),
+          'Cache-Control': 'no-store',
+        },
+      },
+    )
+  const headers = new Headers({ 'Cache-Control': 'no-store' })
+  if (budget.cookie) headers.set('Set-Cookie', budget.cookie)
+  try {
+    return Response.json({ amount: await quote(amount) }, { headers })
+  } catch {
+    return Response.json(
+      { error: 'No XLM quote available. Try again or use USDC.' },
+      { status: 422, headers },
+    )
+  }
+}

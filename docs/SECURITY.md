@@ -1,0 +1,36 @@
+# Security review · Stellar Testnet
+
+## What the signature test establishes
+
+Run `node --test tests/signatures.test.mjs` in the project root. The 17 local tests passed with Node 24 and Stellar SDK 17.5.0 using ephemeral Ed25519 keypairs. No test keys or signed envelopes are written to disk. This suite does not exercise an extension, query live account state or submit transactions.
+
+Test D signed two copies of one unsigned transaction, verified each signature against its own expected public key and combined them without altering the testnet hash. Both old signatures failed verification after each of 12 separate changes. The changes covered merchant, contribution, issuer with unchanged ticker, spending cap, expiration, fee, operation order, sequence, transaction source, added operation, intermediate route and repeated payer. The verifier also rejected malformed, missing, redundant, altered, misattributed and wrong-network replies. Exact amounts include a one-unit mismatch at the seventh decimal place and a signed 64-bit upper bound.
+
+## Safe use of the validation module
+
+1. Authenticate a merchant and collect independent participant agreements. Resolve the approved testnet asset against an operator-maintained issuer allowlist. Read fresh account records directly from the configured testnet provider. Run `checkSignerAccount(address, record)` on each payer. Accept only a single active Ed25519 master key with enough weight for the relevant thresholds. Reject delegated signers, multisig accounts and muxed addresses for this pilot.
+2. Build an independent intent as shown in `tests/signatures.test.mjs`. Use decimal strings for amounts, exact fee in stroops, sequence and maximum ledger time. The ordered first payer consents to pay the fee. Independently verify sequence, fee budget and invoice and route deadlines. A 300-second maximum remaining window is a local rule. The ledger decides whether time bounds permit execution.
+3. Call `review(unsignedXdr, intent)` before distributing a body. Persist its returned hash against a single version. The prototype accepts two to five distinct explicit sources, one issued settlement asset, one destination, no memo, no intermediate assets and either direct payment or XLM strict receive. Its invoice bridge is the stored unique transaction hash. A future invoice memo requires deliberate changes to the verifier and signing UI. Never derive the trusted intent solely from the body being checked.
+4. Call `verifyReply(unsignedXdr, expectedHashHex, address, signedXdr)` for the authenticated payer. Insert the verified reply exactly once under a unique version and address key. Reject repeated replies at ingestion. Each participant signs the original unsigned body. A valid hint alone proves nothing. The helper checks the full Ed25519 signature against the expected key and testnet hash. Never trust a wallet-supplied hash, identity or network string.
+5. Re-read trusted records and intent. Repeat account, route and time checks before `combine(unsignedXdr, expectedHashHex, signedByAddress)`. This accepts a plain object keyed by address and returns a combined envelope. Send it only from the worker holding the persistent claim. The helper has no knowledge of active versions, permissions, liquidity or prior sends. The separately tested coordinator remains an isolated prototype.
+
+## Threats and remaining controls
+
+| Actor or failure | Required control before a public pilot |
+|---|---|
+| Fraudulent merchant or spoofed link | Authenticate merchant and settlement address independently. Show the full destination, verified issuer, order reference and merchant identity before signing. A valid payment cannot guarantee that the merchant delivers tickets. |
+| Compromised coordinator | Decode every operation on a trusted client against independently accepted terms, including the fee, network, source, sequence, issuer, route, maximum, order and deadline. Require a readable wallet confirmation. If a compromised server can also change the client or display, a matching server digest alone cannot protect the customer. |
+| Compromised invitation or session | Use opaque random invitations of at least 128 bits. Exchange each slot credential once, store only its digest and remove credentials from URLs. Require fresh domain-, action-, session-, network- and expiry-bound wallet proof with a single-use nonce before claiming a slot or changing terms. Separate view, participant and merchant capabilities. Enforce ownership on each API call. |
+| Participant disappears or spends funds | Signing locks no funds. Refresh balances, native reserve plus fees, trustline authorization, available capacity and liabilities. Check sequence and competing liquidity. Refuse silent cap increases and communicate that fees may apply after included failure. |
+| Merchant or payer has an open offer | Use dedicated accounts with no overlapping offers and a separate liquidity provider. Another party's path may consume a merchant's own sell offer. Verify gross payment credits, offer claims and transaction-specific balance changes separately. Escalate a net discrepancy without sending again. |
+| Stolen or replayed signed XDR | Keep signatures and envelopes private until submission. Encrypt transient records, minimize retention, redact logs and disable third-party analytics on checkout pages. Anyone with sufficient signatures may submit. A cancel button cannot invalidate signatures. Follow the release rules in [the lifecycle](TRANSACTION-LIFECYCLE.md). |
+| Duplicate, stale or forged settlement | Bind network and hash uniquely to one invoice and version. Verify a successful ledger result plus ordered operations independently. Treat client callbacks as hints. Atomically persist one receipt and a deduplicated fulfillment event. Reconcile uncertain outcomes, including possible fee-bump wrapping. |
+| Service abuse and privacy | Bound body size and quote fan-out. Rate-limit by origin, wallet, invitation and invoice. Enforce TLS, strict origin, CSRF and browser content controls. Expose progress without signed payloads. Explain that classic transfers and associated wallet addresses are public. Never request participant secrets. |
+
+The network enforces authorization, transaction preconditions, atomic operation effects and strict-receive limits. It does not implement booking identity, inventory holds, invitation access, price fairness, wallet UX or fulfillment deduplication. The controls in this table include design requirements still awaiting implementation and adversarial integration tests. Test unauthorized merchant access, stolen or repeated invitations, disappearing signers, missing trustlines, balance changes, competing offers, stale chain data and forged receipts against the integrated service before presenting it as ready.
+
+## Primary references
+
+- [Stellar signatures, signer weights and extra signatures](https://developers.stellar.org/docs/learn/fundamentals/transactions/signatures-multisig)
+- [Transaction source, operation sources, atomicity and bounds](https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions)
+- [Payment thresholds, strict receive and operation errors](https://developers.stellar.org/docs/learn/fundamentals/transactions/list-of-operations)

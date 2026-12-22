@@ -1,0 +1,492 @@
+{
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "addresses": {
+    "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C",
+    "alice": "GDPFSMEELVIVOUFKFBLVRDP6QDCIECSSPU3L6W3YWZSB6ATF62KFXWZS",
+    "bob": "GAITHU4NFH43YPXKQVOOSG5RCFSGQEKCPHMW6IMZOPZ2NKBHHN45M2BU",
+    "merchant": "GC2FTQD4KIHOGLIWIYAN2QLSHMTE5UDXUPE232GGPGRN7HO5CZPIX7GU",
+    "maker": "GDV2ML5TKZEC4LGOM6FGMIPX7VXFEL4MCYVF4HEBSE4XYB7TYZAF2DTM"
+  },
+  "started": "2026-12-21T17:27:36.446Z",
+  "tests": [
+    {
+      "name": "exact",
+      "before": {
+        "alice": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "20.0000000",
+          "selling": "0.0000000"
+        },
+        "bob": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "0",
+          "selling": "0"
+        },
+        "merchant": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "0.0000000",
+          "selling": "0.0000000"
+        },
+        "maker": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "20.0000000",
+          "selling": "10.0000000"
+        }
+      },
+      "quotes": [
+        {
+          "source_asset_type": "native",
+          "source_amount": "12.0000000",
+          "destination_asset_type": "credit_alphanum12",
+          "destination_asset_code": "CREWUSD",
+          "destination_asset_issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C",
+          "destination_amount": "6.0000000",
+          "path": []
+        }
+      ],
+      "limit": "15",
+      "signers": [
+        "alice",
+        "bob"
+      ],
+      "hash": "81d157ae138a23115aa137a6bed6864c9b7d250c941fe40c9311505a81e1f5c5",
+      "networkURL": "https://horizon-testnet.stellar.org/transactions/81d157ae138a23115aa137a6bed6864c9b7d250c941fe40c9311505a81e1f5c5",
+      "sequence": "27359302452772865",
+      "signatureCount": 2,
+      "maxTime": "1797874260",
+      "state": "confirmed",
+      "postStatus": 200,
+      "rpcStatus": "PENDING",
+      "ledger": 6370086,
+      "closedAt": "2026-12-21T17:28:07Z",
+      "successful": true,
+      "feeStroops": "200",
+      "resultXdr": "AAAAAAAAAMgAAAAAAAAAAgAAAAAAAAABAAAAAAAAAAAAAAACAAAAAAAAAAEAAAABAAAAAOumL7NWSC4szmeKZiH3/W5SL4wWKl4cgZE5fAfzxkBdAAAAAAAVV4AAAAACQ1JFV1VTRAAAAAAAAAAAAC1U9ZVvPaDYzVze+ZS7y01f60eOvF31pjPnl3wHjqC+AAAAAAOThwAAAAAAAAAAAAcnDgAAAAAAtFnAfFIO4y0WRgDdQXI7Jk7Qd6PJrejGeaLfnd0WXosAAAACQ1JFV1VTRAAAAAAAAAAAAC1U9ZVvPaDYzVze+ZS7y01f60eOvF31pjPnl3wHjqC+AAAAAAOThwAAAAAA",
+      "result": {
+        "fee_charged": "200",
+        "result": {
+          "tx_success": [
+            {
+              "op_inner": {
+                "payment": "success"
+              }
+            },
+            {
+              "op_inner": {
+                "path_payment_strict_receive": {
+                  "success": {
+                    "offers": [
+                      {
+                        "order_book": {
+                          "seller_id": "GDV2ML5TKZEC4LGOM6FGMIPX7VXFEL4MCYVF4HEBSE4XYB7TYZAF2DTM",
+                          "offer_id": "1398656",
+                          "asset_sold": {
+                            "credit_alphanum12": {
+                              "asset_code": "CREWUSD",
+                              "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C"
+                            }
+                          },
+                          "amount_sold": "60000000",
+                          "asset_bought": "native",
+                          "amount_bought": "120000000"
+                        }
+                      }
+                    ],
+                    "last": {
+                      "destination": "GC2FTQD4KIHOGLIWIYAN2QLSHMTE5UDXUPE232GGPGRN7HO5CZPIX7GU",
+                      "asset": {
+                        "credit_alphanum12": {
+                          "asset_code": "CREWUSD",
+                          "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C"
+                        }
+                      },
+                      "amount": "60000000"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "ext": "v0"
+      },
+      "after": {
+        "alice": {
+          "sequence": "27359302452772865",
+          "xlm": "99.9999800",
+          "crew": "16.0000000",
+          "selling": "0.0000000"
+        },
+        "bob": {
+          "sequence": "27359302452772864",
+          "xlm": "88.0000000",
+          "crew": "0",
+          "selling": "0"
+        },
+        "merchant": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "10.0000000",
+          "selling": "0.0000000"
+        },
+        "maker": {
+          "sequence": "27359302452772864",
+          "xlm": "112.0000000",
+          "crew": "14.0000000",
+          "selling": "4.0000000"
+        }
+      },
+      "checksPassed": true
+    },
+    {
+      "name": "overlap",
+      "before": {
+        "alice": {
+          "sequence": "27359302452772865",
+          "xlm": "99.9999800",
+          "crew": "16.0000000",
+          "selling": "0.0000000"
+        },
+        "bob": {
+          "sequence": "27359302452772864",
+          "xlm": "88.0000000",
+          "crew": "0",
+          "selling": "0"
+        },
+        "merchant": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "10.0000000",
+          "selling": "0.0000000"
+        },
+        "maker": {
+          "sequence": "27359302452772864",
+          "xlm": "112.0000000",
+          "crew": "14.0000000",
+          "selling": "4.0000000"
+        }
+      },
+      "quotes": [
+        {
+          "source_asset_type": "native",
+          "source_amount": "6.0000000",
+          "destination_asset_type": "credit_alphanum12",
+          "destination_asset_code": "CREWUSD",
+          "destination_asset_issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C",
+          "destination_amount": "3.0000000",
+          "path": []
+        },
+        {
+          "source_asset_type": "native",
+          "source_amount": "6.0000000",
+          "destination_asset_type": "credit_alphanum12",
+          "destination_asset_code": "CREWUSD",
+          "destination_asset_issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C",
+          "destination_amount": "3.0000000",
+          "path": []
+        }
+      ],
+      "limit": "7",
+      "signers": [
+        "alice",
+        "bob"
+      ],
+      "hash": "f92bd3f06871d7d38b84da4c7ac70fb35c8a7c00329bc7d856f922dcbfd2486f",
+      "networkURL": "https://horizon-testnet.stellar.org/transactions/f92bd3f06871d7d38b84da4c7ac70fb35c8a7c00329bc7d856f922dcbfd2486f",
+      "sequence": "27359302452772866",
+      "signatureCount": 2,
+      "maxTime": "1797874271",
+      "state": "confirmed",
+      "postStatus": 200,
+      "rpcStatus": "PENDING",
+      "ledger": 6370088,
+      "closedAt": "2026-12-21T17:28:17Z",
+      "successful": false,
+      "feeStroops": "200",
+      "resultXdr": "AAAAAAAAAMj/////AAAAAgAAAAAAAAACAAAAAAAAAAEAAAABAAAAAOumL7NWSC4szmeKZiH3/W5SL4wWKl4cgZE5fAfzxkBdAAAAAAAVV4AAAAACQ1JFV1VTRAAAAAAAAAAAAC1U9ZVvPaDYzVze+ZS7y01f60eOvF31pjPnl3wHjqC+AAAAAAHJw4AAAAAAAAAAAAOThwAAAAAAtFnAfFIO4y0WRgDdQXI7Jk7Qd6PJrejGeaLfnd0WXosAAAACQ1JFV1VTRAAAAAAAAAAAAC1U9ZVvPaDYzVze+ZS7y01f60eOvF31pjPnl3wHjqC+AAAAAAHJw4AAAAAAAAAAAv////YAAAAA",
+      "result": {
+        "fee_charged": "200",
+        "result": {
+          "tx_failed": [
+            {
+              "op_inner": {
+                "path_payment_strict_receive": {
+                  "success": {
+                    "offers": [
+                      {
+                        "order_book": {
+                          "seller_id": "GDV2ML5TKZEC4LGOM6FGMIPX7VXFEL4MCYVF4HEBSE4XYB7TYZAF2DTM",
+                          "offer_id": "1398656",
+                          "asset_sold": {
+                            "credit_alphanum12": {
+                              "asset_code": "CREWUSD",
+                              "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C"
+                            }
+                          },
+                          "amount_sold": "30000000",
+                          "asset_bought": "native",
+                          "amount_bought": "60000000"
+                        }
+                      }
+                    ],
+                    "last": {
+                      "destination": "GC2FTQD4KIHOGLIWIYAN2QLSHMTE5UDXUPE232GGPGRN7HO5CZPIX7GU",
+                      "asset": {
+                        "credit_alphanum12": {
+                          "asset_code": "CREWUSD",
+                          "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C"
+                        }
+                      },
+                      "amount": "30000000"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "op_inner": {
+                "path_payment_strict_receive": "too_few_offers"
+              }
+            }
+          ]
+        },
+        "ext": "v0"
+      },
+      "after": {
+        "alice": {
+          "sequence": "27359302452772866",
+          "xlm": "99.9999600",
+          "crew": "16.0000000",
+          "selling": "0.0000000"
+        },
+        "bob": {
+          "sequence": "27359302452772864",
+          "xlm": "88.0000000",
+          "crew": "0",
+          "selling": "0"
+        },
+        "merchant": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "10.0000000",
+          "selling": "0.0000000"
+        },
+        "maker": {
+          "sequence": "27359302452772864",
+          "xlm": "112.0000000",
+          "crew": "14.0000000",
+          "selling": "4.0000000"
+        }
+      },
+      "checksPassed": true
+    },
+    {
+      "name": "over-limit",
+      "before": {
+        "alice": {
+          "sequence": "27359302452772866",
+          "xlm": "99.9999600",
+          "crew": "16.0000000",
+          "selling": "0.0000000"
+        },
+        "bob": {
+          "sequence": "27359302452772864",
+          "xlm": "88.0000000",
+          "crew": "0",
+          "selling": "0"
+        },
+        "merchant": {
+          "sequence": "27359302452772864",
+          "xlm": "100.0000000",
+          "crew": "10.0000000",
+          "selling": "0.0000000"
+        },
+        "maker": {
+          "sequence": "27359302452772865",
+          "xlm": "111.9999900",
+          "crew": "14.0000000",
+          "selling": "10.0000000"
+        }
+      },
+      "quotes": [
+        {
+          "source_asset_type": "native",
+          "source_amount": "12.0000000",
+          "destination_asset_type": "credit_alphanum12",
+          "destination_asset_code": "CREWUSD",
+          "destination_asset_issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C",
+          "destination_amount": "6.0000000",
+          "path": []
+        }
+      ],
+      "limit": "11",
+      "signers": [
+        "alice",
+        "bob"
+      ],
+      "hash": "363cdff85a24ced998847c63bf6279591f3905bdd8f41dbb5205de4002f10aec",
+      "networkURL": "https://horizon-testnet.stellar.org/transactions/363cdff85a24ced998847c63bf6279591f3905bdd8f41dbb5205de4002f10aec",
+      "sequence": "27359302452772867",
+      "signatureCount": 2,
+      "maxTime": "1797874291",
+      "state": "pending",
+      "postStatus": 200,
+      "rpcStatus": "PENDING"
+    }
+  ],
+  "setup": {
+    "name": "seed",
+    "hash": "455943ad4ff4d2f9a66fed55699c9a2cc7beeb34b3289743c0842e5c558b114a",
+    "networkURL": "https://horizon-testnet.stellar.org/transactions/455943ad4ff4d2f9a66fed55699c9a2cc7beeb34b3289743c0842e5c558b114a",
+    "sequence": "27359293862838273",
+    "signatureCount": 4,
+    "maxTime": "1797874252",
+    "state": "confirmed",
+    "postStatus": 200,
+    "rpcStatus": "PENDING",
+    "ledger": 6370084,
+    "closedAt": "2026-12-21T17:27:57Z",
+    "successful": true,
+    "feeStroops": "1000",
+    "resultXdr": "AAAAAAAAA+gAAAAAAAAACgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAABAAAAAAAAAAAAAAABAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAOumL7NWSC4szmeKZiH3/W5SL4wWKl4cgZE5fAfzxkBdAAAAAAAVV4AAAAACQ1JFV1VTRAAAAAAAAAAAAC1U9ZVvPaDYzVze+ZS7y01f60eOvF31pjPnl3wHjqC+AAAAAAAAAAAF9eEAAAAAAgAAAAEAAAAAAAAAAAAAAAA=",
+    "result": {
+      "fee_charged": "1000",
+      "result": {
+        "tx_success": [
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "change_trust": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "change_trust": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "change_trust": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "payment": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "payment": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "manage_sell_offer": {
+                "success": {
+                  "offers_claimed": [],
+                  "offer": {
+                    "created": {
+                      "seller_id": "GDV2ML5TKZEC4LGOM6FGMIPX7VXFEL4MCYVF4HEBSE4XYB7TYZAF2DTM",
+                      "offer_id": "1398656",
+                      "selling": {
+                        "credit_alphanum12": {
+                          "asset_code": "CREWUSD",
+                          "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C"
+                        }
+                      },
+                      "buying": "native",
+                      "amount": "100000000",
+                      "price": {
+                        "n": 2,
+                        "d": 1
+                      },
+                      "flags": 0,
+                      "ext": "v0"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ext": "v0"
+    }
+  },
+  "restore": {
+    "name": "restore",
+    "hash": "ef3a93b2648fe5d7ec4a30ece5d310bcdd7dac14e4320b770a4ab0f3ca4c5fa1",
+    "networkURL": "https://horizon-testnet.stellar.org/transactions/ef3a93b2648fe5d7ec4a30ece5d310bcdd7dac14e4320b770a4ab0f3ca4c5fa1",
+    "sequence": "27359302452772865",
+    "signatureCount": 1,
+    "maxTime": "1797874281",
+    "state": "confirmed",
+    "postStatus": 200,
+    "rpcStatus": "PENDING",
+    "ledger": 6370090,
+    "closedAt": "2026-12-21T17:28:27Z",
+    "successful": true,
+    "feeStroops": "100",
+    "resultXdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAADAAAAAAAAAAAAAAABAAAAAOumL7NWSC4szmeKZiH3/W5SL4wWKl4cgZE5fAfzxkBdAAAAAAAVV4AAAAACQ1JFV1VTRAAAAAAAAAAAAC1U9ZVvPaDYzVze+ZS7y01f60eOvF31pjPnl3wHjqC+AAAAAAAAAAAF9eEAAAAAAgAAAAEAAAAAAAAAAAAAAAA=",
+    "result": {
+      "fee_charged": "100",
+      "result": {
+        "tx_success": [
+          {
+            "op_inner": {
+              "manage_sell_offer": {
+                "success": {
+                  "offers_claimed": [],
+                  "offer": {
+                    "updated": {
+                      "seller_id": "GDV2ML5TKZEC4LGOM6FGMIPX7VXFEL4MCYVF4HEBSE4XYB7TYZAF2DTM",
+                      "offer_id": "1398656",
+                      "selling": {
+                        "credit_alphanum12": {
+                          "asset_code": "CREWUSD",
+                          "issuer": "GAWVJ5MVN462BWGNLTPPTFF3ZNGV722HR26F35NGGPTZO7AHR2QL4H6C"
+                        }
+                      },
+                      "buying": "native",
+                      "amount": "100000000",
+                      "price": {
+                        "n": 2,
+                        "d": 1
+                      },
+                      "flags": 0,
+                      "ext": "v0"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ext": "v0"
+    }
+  }
+}

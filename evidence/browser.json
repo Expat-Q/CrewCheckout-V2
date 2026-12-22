@@ -1,0 +1,16 @@
+{
+  "network": "TESTNET",
+  "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "setup": "c7a72d7912d7548ee0f01d998d666c5a39082460d3374a984d987f9fc8e20b92",
+  "hash": "8c5ec553aff64d331ed3c60d53430515f9965c3001a447ce46bb43bd5e0550d2",
+  "merchant": "GBOD7TXNM7AGDMGAEBTYLQEMCUZA324LGU6MQFUVKBK4AGMBHFL7J7Y5",
+  "direct": "GDS7R2JP7XESMTACKH6JDQMVGA74OU2DHBTB55TZYXC7F5SOUIA3BS44",
+  "routed": "GCE27GNJSOTAZPOKUSQTYNFJOI2CRX2PEIZMHN3QYTY2AOGGYCWBMEWZ",
+  "cap": "4.0000000",
+  "ledger": 6378730,
+  "fee": "200",
+  "closed": "2026-12-22T05:28:27Z",
+  "spent": "2.7852650",
+  "after": "10.0000000",
+  "method": "Next production build, separate isolated Chromium contexts, local HTTP, SQLite, real testnet, two in-memory SDK signers using test-only messaging. No real extension."
+}

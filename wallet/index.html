@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CrewCheckout · Wallet test</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/stellar.js" defer></script>
+<script src="/wallet.js" defer></script>
+<script type="module" src="/client.mjs"></script>
+<main>
+  <header>CrewCheckout &nbsp; / &nbsp; Stellar Testnet</header>
+  <h1>Check two wallet signatures</h1>
+  <p>This local exercise uses disposable accounts and an unfunded test asset. It never sends the transaction to Stellar. No payment or booking will occur.</p>
+  <section>
+    <h2>10 CREWUSD for the group</h2>
+    <p>Compare the full hash with your terminal before signing. Both profiles must show the same details.</p>
+    <dl id="details"></dl>
+    <p id="group" aria-live="polite"></p>
+  </section>
+  <p id="feedback" role="status">Checking the transaction…</p>
+  <button id="connect" disabled>Connect Varial (Freighter)</button>
+  <button id="sign" disabled>Sign test transaction</button>
+</main>
+</html>

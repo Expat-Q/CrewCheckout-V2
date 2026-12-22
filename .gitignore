@@ -1,0 +1,14 @@
+node_modules/
+local/
+.env*
+!.env.example
+*.sqlite*
+*.tmp
+.next/
+
+*.tsbuildinfo
+CrewCheckout-Preview.html
+
+next-env.d.ts
+dist/
+

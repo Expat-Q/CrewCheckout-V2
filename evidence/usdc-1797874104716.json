@@ -1,0 +1,78 @@
+{
+  "network": "TESTNET",
+  "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "A": "GDE5FF4H7EEMH4OZSKJW67QPLU7FAHAQQ5R5FVPTNIW743YAPTPZFUU2",
+  "B": "GCX6G6AJL27S4PLEL6JOHZ7YOWN3IFV6KDX4QB2ELE5ONWVIFVLXYR26",
+  "M": "GBZTR5TKDTCKDISANA43JLAYDMGX6447KBXITTFDGGFXBZIP5RB54EK4",
+  "steps": [
+    {
+      "label": "create accounts and trustlines",
+      "id": "5938b34d1547bb0d175b0404da9a12d36ce94a9dc5723dc0b54678ce5b1bbe36",
+      "submitted": "2026-12-21T17:28:36.160Z",
+      "ledger": 6370092,
+      "success": true
+    },
+    {
+      "at": "2026-12-21T17:28:38.370Z",
+      "quote": {
+        "source_asset_type": "native",
+        "source_amount": "1.8406036",
+        "destination_asset_type": "credit_alphanum4",
+        "destination_asset_code": "USDC",
+        "destination_asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "destination_amount": "4.0000000",
+        "path": []
+      },
+      "sendMax": "1.9326338"
+    },
+    {
+      "label": "obtain 4 test USDC on public testnet market",
+      "id": "43dedbadb50c25e0e1da95c31f2fae2b2b83f4d7d5899c46e82399dde2a1e999",
+      "submitted": "2026-12-21T17:28:38.546Z",
+      "ledger": 6370093,
+      "success": true
+    },
+    {
+      "at": "2026-12-21T17:28:45.918Z",
+      "quote": {
+        "source_asset_type": "native",
+        "source_amount": "2.7609057",
+        "destination_asset_type": "credit_alphanum4",
+        "destination_asset_code": "USDC",
+        "destination_asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "destination_amount": "6.0000000",
+        "path": []
+      },
+      "sendMax": "2.8989510"
+    },
+    {
+      "label": "controlled low-cap test with fee bump",
+      "id": "ae7732fd0f8dcd71c13991793ad9af082bbdd9bc74c06502cc06b37484303974",
+      "submitted": "2026-12-21T17:28:46.501Z",
+      "error": 504
+    }
+  ],
+  "before": [
+    {
+      "address": "GDE5FF4H7EEMH4OZSKJW67QPLU7FAHAQQ5R5FVPTNIW743YAPTPZFUU2",
+      "seq": "27359332517543938",
+      "xlm": "9798.1593464",
+      "usdc": "4.0000000"
+    },
+    {
+      "address": "GCX6G6AJL27S4PLEL6JOHZ7YOWN3IFV6KDX4QB2ELE5ONWVIFVLXYR26",
+      "seq": "27359336812511232",
+      "xlm": "100.0000000",
+      "usdc": "0"
+    },
+    {
+      "address": "GBZTR5TKDTCKDISANA43JLAYDMGX6447KBXITTFDGGFXBZIP5RB54EK4",
+      "seq": "27359336812511232",
+      "xlm": "100.0000000",
+      "usdc": "0.0000000"
+    }
+  ],
+  "deliberatelyLowCap": "0.0000001",
+  "inner": "16934774a532946ca5a17677fbe1569419b61922e0e52ceae451e0388d8a94d1",
+  "outer": "ae7732fd0f8dcd71c13991793ad9af082bbdd9bc74c06502cc06b37484303974"
+}

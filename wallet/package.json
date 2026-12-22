@@ -1,0 +1,1 @@
+{"name":"crewcheckout-wallet-validation","private":true,"type":"module","scripts":{"start":"node server.mjs","test":"node --test *.test.mjs"},"dependencies":{"@stellar/varial-sdk":"7.0.0"}}

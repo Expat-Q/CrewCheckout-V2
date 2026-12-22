@@ -1,0 +1,1583 @@
+import { useEffect, useLayoutEffect, useState, useRef } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ExternalLink,
+  QrCode,
+  UsersRound,
+  Wallet,
+  Clock3,
+  Ticket,
+} from 'lucide-react'
+import {
+  call,
+  CheckoutError,
+  approve,
+  short,
+  money,
+  units,
+  decimal,
+  issuer,
+  type View,
+  type Share,
+} from './core'
+import { authorized } from './identity'
+import { Dialog, Avatar } from './ui'
+import { Art } from './art'
+import { Invitation, LeaderShare } from './invites'
+import { Payment, fee, type Selection } from './group-payment'
+import { Allocation } from './group-allocation'
+import './group.css'
+
+const now = () => Math.floor(Date.now() / 1000)
+function duration(n: number) {
+  return n <= 0
+    ? 'Time up'
+    : Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0') + ' left'
+}
+function date(n: number) {
+  return new Date(n * 1000).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+}
+function joined(s: Share) {
+  return !!(s.address || s.joined)
+}
+function unresolved(v: View) {
+  return (
+    v.status === 'pending' ||
+    v.uncertain ||
+    !!(v.hash && !v.ledger && ['expired', 'cancelled'].includes(v.status))
+  )
+}
+function needsPoll(v: View | undefined) {
+  return (
+    !v ||
+    !!unresolved(v) ||
+    ['allocating', 'open', 'signing'].includes(v.status) ||
+    (v.status === 'settled' && !v.delivered)
+  )
+}
+function intent(view: View, mine: Share) {
+  return JSON.stringify([
+    view.merchant,
+    view.total,
+    view.reference,
+    view.attempt,
+    view.me,
+    mine.address,
+    mine.asset,
+    mine.amount,
+    mine.cap,
+    view.shares.length,
+  ])
+}
+type Problem =
+  | 'unlock'
+  | 'invalid'
+  | 'revoked'
+  | 'denied'
+  | 'offline'
+  | 'service'
+  | 'limited'
+const problemTitle: Record<Problem, string> = {
+  unlock: 'Private seller workspace',
+  invalid: 'Link unavailable',
+  revoked: 'Link no longer active',
+  denied: 'Access restricted',
+  offline: 'You’re offline',
+  service: 'Connection interrupted',
+  limited: 'Updates paused',
+}
+function GroupSteps({ view }: { view: View }) {
+  const paid = view.status === 'settled'
+  const ready =
+    view.status === 'open' &&
+    view.shares.length > 0 &&
+    view.shares.every(joined)
+  const step = paid
+    ? 3
+    : view.status === 'pending'
+      ? 2
+      : view.status === 'signing' || ready
+        ? 1
+        : 0
+  return (
+    <ol aria-label="Checkout progress" className="checkoutSteps">
+      {['Join', 'Sign', 'Settle'].map((name, i) => (
+        <li
+          key={name}
+          className={i < step ? 'complete' : ''}
+          aria-current={step === i ? 'step' : undefined}
+          aria-label={
+            name +
+            (i < step
+              ? ' complete'
+              : step === i && !ready
+                ? ' in progress'
+                : ' waiting')
+          }
+        >
+          <span aria-hidden="true">{i < step ? <Check /> : i + 1}</span>
+          {name}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+export default function Room({
+  draft,
+  onRole,
+  route,
+  back,
+  addr,
+  connect,
+}: {
+  onRole?: (me: number) => void
+  draft?: View
+  route: string
+  back: () => void
+  addr: string
+  connect: () => Promise<string | undefined>
+  offline?: boolean
+}) {
+  const [v, set] = useState<View | undefined>(draft)
+  useLayoutEffect(() => {
+    if (v) onRole?.(v.me)
+  }, [v?.me, onRole])
+  const [editing, edit] = useState<number>()
+  const [activity, track] = useState<Record<string, string>>({})
+  const [time, tick] = useState(now)
+  const [problem, report] = useState<Problem>()
+  const [stale, warn] = useState('')
+  const retryAt = useRef(0)
+  const verified = useRef(false)
+  function trouble(kind: Problem, message: string) {
+    report(kind)
+    warn(message)
+    show('')
+  }
+  function pauseFor(e: CheckoutError) {
+    retryAt.current = Date.now() + e.retryAfterMs
+    trouble(
+      'limited',
+      'Updates paused. We’ll check again after ' +
+        new Date(retryAt.current).toLocaleTimeString() +
+        '. Keep this page open.',
+    )
+  }
+  const [error, err] = useState('')
+  const [notice, notify] = useState('')
+  const [busy, wait] = useState(false)
+  const [retry, again] = useState(0)
+  const [modal, show] = useState('')
+  const [qr, select] = useState(0)
+  const [, id, token] = route.split('/')
+  const diff = useRef(0),
+    version = useRef(0)
+  const title = useRef<HTMLHeadingElement>(null)
+  const alertBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error && !busy) alertBox.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, busy])
+  const previous = useRef('')
+  const demo = !!draft
+  const activeTimer =
+    !!v &&
+    ['allocating', 'open', 'signing'].includes(v.status) &&
+    (!problem || ['offline', 'service', 'limited'].includes(problem))
+  function accept(data: View) {
+    if (data.serverTime) diff.current = data.serverTime - now()
+    verified.current = true
+    report(undefined)
+    retryAt.current = 0
+    warn('')
+    set(data)
+    tick(now() + diff.current)
+  }
+  useEffect(() => {
+    if (!activeTimer) return
+    const t = setInterval(() => {
+      if (!document.hidden) tick(now() + diff.current)
+    }, 1000)
+    const sync = () => tick(now() + diff.current)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [activeTimer])
+  const polling =
+    needsPoll(v) &&
+    problem !== 'revoked' &&
+    problem !== 'invalid' &&
+    problem !== 'denied'
+  useEffect(() => {
+    if (demo || busy || !polling) return
+    if (
+      !/^#(?:order|lead|pay)\/[A-Za-z0-9_-]{32}\/[A-Za-z0-9_-]{32}$/.test(route)
+    ) {
+      trouble(
+        'invalid',
+        'This address is incomplete. Open the full original link.',
+      )
+      return
+    }
+    let live = true,
+      locked = false,
+      fetching = false,
+      task: ReturnType<typeof setTimeout>,
+      errors = 0,
+      lastCheck = 0,
+      lastRevision: number | undefined,
+      unchanged = 0
+    function offline() {
+      if (!live || locked) return
+      clearTimeout(task)
+      trouble('offline', 'Keep this link. We’ll refresh when you reconnect.')
+    }
+    async function refresh() {
+      if (!live || locked || fetching) return
+      clearTimeout(task)
+      if (document.hidden) return
+      if (!navigator.onLine) return offline()
+      const waitMs = retryAt.current - Date.now()
+      if (waitMs > 0) {
+        task = setTimeout(refresh, waitMs)
+        return
+      }
+      const key = ++version.current
+      fetching = true
+      let delay = 4000
+      try {
+        const data: View = await call('get', { id, token })
+        if (!live || key !== version.current) return
+        if (
+          data.id !== id ||
+          !Array.isArray(data.shares) ||
+          !Number.isInteger(data.me)
+        )
+          throw new Error()
+        if (!navigator.onLine) return offline()
+        accept(data)
+        errors = 0
+        if (!needsPoll(data)) return
+        unchanged =
+          data.revision !== undefined && data.revision === lastRevision
+            ? unchanged + 1
+            : 0
+        lastRevision = data.revision
+        delay =
+          data.status === 'signing'
+            ? 3000
+            : data.status === 'settled'
+              ? 30000
+              : data.escalated
+                ? 60000
+                : unresolved(data)
+                  ? 8000
+                  : data.status === 'allocating'
+                    ? unchanged >= 6
+                      ? 20000
+                      : 6000
+                    : unchanged >= 15
+                      ? 10000
+                      : 4000
+      } catch (e) {
+        if (!live || key !== version.current) return
+        if (!navigator.onLine) return offline()
+        const http = e instanceof CheckoutError ? e.status : 0
+        if (http === 401) {
+          locked = true
+          return trouble(
+            'unlock',
+            'Verify the receiving wallet to access this order.',
+          )
+        }
+        if (http === 403 || http === 404 || http === 410 || http === 400) {
+          locked = true
+          if (
+            http === 403 &&
+            e instanceof Error &&
+            !/invalid|replaced|revoked/i.test(e.message)
+          )
+            return trouble(
+              'denied',
+              'Open this link from the original checkout site in a supported browser.',
+            )
+          if (verified.current || http === 410)
+            return trouble(
+              'revoked',
+              http === 410
+                ? 'This private link was replaced. Stop using this copy.'
+                : 'This link no longer grants access to the checkout.',
+            )
+          return trouble(
+            'invalid',
+            'This private link is invalid. Check that it matches the full invitation.',
+          )
+        }
+        delay = Math.min(60000, 4000 * 2 ** Math.min(++errors, 4))
+        if (e instanceof CheckoutError && e.retryAfterMs) {
+          pauseFor(e)
+          delay = e.retryAfterMs
+        } else
+          trouble(
+            'service',
+            'The checkout service is unavailable. Keep your link. We’ll retry automatically.',
+          )
+      } finally {
+        fetching = false
+        lastCheck = Date.now()
+      }
+      if (live && !document.hidden) task = setTimeout(refresh, delay)
+    }
+    function resume() {
+      if (document.hidden) {
+        clearTimeout(task)
+        return
+      }
+      if (!live || locked || fetching) return
+      clearTimeout(task)
+      unchanged = 0
+      // Focus and visibility changes often fire as a pair. Coalesce them.
+      task = setTimeout(refresh, Math.max(0, lastCheck + 750 - Date.now()))
+    }
+    refresh()
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('focus', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('offline', offline)
+    return () => {
+      live = false
+      clearTimeout(task)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('focus', resume)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('offline', offline)
+    }
+  }, [demo, route, id, token, polling, busy, retry])
+  const unlock = problem === 'unlock'
+  const invalid =
+    problem === 'invalid' || problem === 'revoked' || problem === 'denied'
+  const canRetry = problem === 'service'
+  const mine = v?.shares[v.me]
+  const me = v?.me
+  useEffect(() => {
+    if (me !== undefined && !document.querySelector('dialog[open]')) {
+      title.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
+  }, [me, v?.status, editing])
+  async function unlockOrder() {
+    wait(true)
+    err('')
+    try {
+      const account = await connect()
+      if (account) await authorized('unlock', { id, token }, account)
+      again((x) => x + 1)
+    } catch (e) {
+      err((e as Error).message)
+    } finally {
+      wait(false)
+    }
+  }
+  if (!v || unlock || invalid) {
+    return (
+      <section className="card narrow groupStack">
+        <h1 aria-live="polite">
+          {problem ? problemTitle[problem] : 'Opening checkout…'}
+        </h1>
+        {stale && <p>{stale}</p>}
+        {invalid &&
+          problem !== 'denied' &&
+          (route.startsWith('#order/') ? (
+            <a href="#history" className="primary">
+              Recover from My orders
+            </a>
+          ) : (
+            <p>
+              {route.startsWith('#lead/')
+                ? 'Ask the seller for the current leader link.'
+                : 'Ask your group leader for the latest private invitation.'}
+            </p>
+          ))}
+        {error && <div role="alert">{error}</div>}
+        {unlock ? (
+          <button className="primary" disabled={busy} onClick={unlockOrder}>
+            Unlock with seller wallet <Wallet />
+          </button>
+        ) : canRetry ? (
+          <button className="sub" onClick={() => again((x) => x + 1)}>
+            Retry
+          </button>
+        ) : null}
+        <a href="#home">Back to home</a>
+      </section>
+    )
+  }
+  const view = v
+  const admin = v.me === -1,
+    leader = v.me === -2
+  const { status, shares } = view
+  const allocating = status === 'allocating'
+  const pending = !!unresolved(view)
+  const open = status === 'open'
+  const signing = status === 'signing' && !pending
+  const done = status === 'settled'
+  const running = allocating || open || signing
+  const deadline = v.maxTime || v.expires
+  const remaining = deadline - time
+  const elapsed = running && remaining <= 0
+  const stopped = status === 'cancelled' || status === 'expired'
+  const unpaid = status === 'unpaid'
+  const failed = status === 'failed'
+  const disabled = busy || !!stale || elapsed
+  const count = shares.filter(joined).length
+  const ready = open && shares.length > 0 && count === shares.length
+  const modifying = leader && open && editing !== undefined
+  const signed = shares.filter((s) => s.signed).length
+  const restart =
+    admin &&
+    !pending &&
+    ((failed && !!v.ledger) ||
+      (unpaid && !!v.checkedLedger) ||
+      (stopped && !v.hash))
+  const label =
+    v.reference +
+    ' · ' +
+    (elapsed
+      ? 'Time up'
+      : running
+        ? 'In progress'
+        : pending
+          ? 'Checking'
+          : done
+            ? 'Paid'
+            : 'Closed')
+  const link = (key: string) =>
+    location.origin + location.pathname + '#pay/' + id + '/' + key
+  const mismatch = !!(
+    mine &&
+    signing &&
+    previous.current &&
+    previous.current !== intent(view, mine)
+  )
+  function practice(next: View) {
+    if (!demo) return
+    set(next)
+    err('')
+    show('')
+    notify('')
+  }
+  function switchView(index: number) {
+    edit(undefined)
+    practice({ ...view, me: index })
+  }
+  function simulate(
+    action: string,
+    fields: { shares?: Share[]; selection?: Selection },
+  ) {
+    if ((action === 'allocate' || action === 'revise') && fields.shares) {
+      edit(undefined)
+      track({})
+      practice({
+        ...view,
+        me: -2,
+        status: 'open',
+        shares: fields.shares,
+        revision: (view.revision || 0) + 1,
+      })
+    }
+    if (action === 'start' && ready && remaining >= 90)
+      practice({
+        ...view,
+        status: 'signing',
+        maxTime: Math.min(view.expires, time + 300),
+      })
+    if ((action === 'requestChange' || action === 'leave') && mine)
+      practice({
+        ...view,
+        me: -2,
+        shares: shares.map((s, i) =>
+          i === view.me
+            ? {
+                name: s.name,
+                amount: s.amount,
+                expected: s.expected,
+                needsChange: true,
+              }
+            : s,
+        ),
+      })
+    if (['join', 'sign'].includes(action) && mine) {
+      const list = shares.map((s, i) =>
+        i !== view.me
+          ? s
+          : open
+            ? {
+                ...s,
+                ...fields.selection,
+                address: s.expected || 'Practice wallet ' + (i + 1),
+                joined: true,
+                needsChange: false,
+              }
+            : { ...s, signed: true },
+      )
+      const state = list.every((s) => s.signed)
+        ? 'pending'
+        : signing
+          ? 'signing'
+          : 'open'
+      practice({
+        ...view,
+        me: state === 'pending' ? -1 : -2,
+        shares: list,
+        status: state,
+        maxTime:
+          state === 'signing'
+            ? view.maxTime || Math.min(view.expires, time + 300)
+            : undefined,
+      })
+    }
+    if (action === 'replace') {
+      practice({
+        ...view,
+        shares: shares.map((s, i) =>
+          i !== qr
+            ? s
+            : { name: s.name, amount: s.amount, expected: s.expected },
+        ),
+      })
+      notify('Demo share reset. Other invites are unchanged.')
+    }
+    if (action === 'deliver') practice({ ...view, delivered: true })
+    if (action === 'cancel')
+      practice({ ...view, status: 'cancelled', uncertain: signing })
+    if (action === 'retry' && draft)
+      practice({
+        ...draft,
+        expires: now() + 1800,
+        attempt: (view.attempt ?? 1) + 1,
+      })
+  }
+  async function update(
+    action: string,
+    fields: { shares?: Share[]; selection?: Selection } = {},
+  ) {
+    if (busy || stale || elapsed) return
+    if (!demo && !navigator.onLine) {
+      if (polling)
+        trouble('offline', 'Keep this link. We’ll refresh when you reconnect.')
+      else err('You’re offline. Reconnect before trying again.')
+      return
+    }
+    if (demo) {
+      simulate(action, fields)
+      return
+    }
+    ++version.current
+    wait(true)
+    err('')
+    notify('')
+    try {
+      const key = { id, token }
+      const terms = { attempt: view.attempt, reference: view.reference }
+      let data: View
+      if (action === 'allocate' || action === 'revise') {
+        data = await call(action, {
+          ...key,
+          shares: fields.shares,
+          ...(action === 'revise' ? { revision: editing } : {}),
+        })
+        edit(undefined)
+        track({})
+        if (action === 'revise')
+          notify('Old links revoked. Send a new invitation to each buyer.')
+      } else if (action === 'start')
+        data = await call(action, { ...key, revision: view.revision })
+      else if (action === 'requestChange') data = await call(action, key)
+      else if (action === 'leave' && mine) {
+        const account = addr === mine.address ? addr : await connect()
+        if (!account) return
+        if (account !== mine.address)
+          throw Error('Reconnect the wallet you joined with.')
+        data = await authorized(
+          action,
+          { ...key, ...terms, address: account },
+          account,
+        )
+        previous.current = ''
+      } else if (action === 'replace') {
+        const old = shares[qr]
+        data = await call(action, {
+          ...key,
+          index: qr,
+          generation: old.generation ?? 0,
+          previous: old.address ?? '',
+        })
+        notify(
+          'Old link disabled. Choose Invite to send ' +
+            old.name +
+            ' a new one.',
+        )
+      } else if (action === 'join' && mine && fields.selection) {
+        const s = fields.selection
+        data = await authorized(
+          action,
+          {
+            ...key,
+            ...terms,
+            ...s,
+            address: addr,
+            merchant: view.merchant,
+            amount: mine.amount,
+            feePayer: view.me === 0,
+            feeStroops: view.me === 0 ? shares.length * 100 : 0,
+          },
+          addr,
+        )
+        previous.current = intent(view, { ...mine, address: addr, ...s })
+      } else if (action === 'sign') {
+        if (mismatch)
+          throw Error('The payment terms changed. Contact the seller.')
+        const signed = await approve(view, addr)
+        data = await call('sign', { ...key, signed })
+      } else if (['cancel', 'deliver', 'retry'].includes(action)) {
+        const account = addr === view.merchant ? addr : await connect()
+        if (!account) return
+        if (account !== view.merchant)
+          throw Error('Switch to the seller wallet and try again.')
+        data = await authorized(action, { ...key, ...terms }, account)
+      } else return
+      accept(data)
+    } catch (e) {
+      if (e instanceof CheckoutError && e.retryAfterMs && polling) pauseFor(e)
+      else if (e instanceof CheckoutError && e.status === 410)
+        trouble(
+          'revoked',
+          'This private link was replaced. Stop using this copy.',
+        )
+      else err((e as Error).message)
+    } finally {
+      show('')
+      wait(false)
+    }
+  }
+  const state = pending
+    ? stopped
+      ? 'Collection stopped · checking payment'
+      : 'Checking payment'
+    : done
+      ? v.delivered
+        ? 'Delivered'
+        : admin
+          ? 'Payment received'
+          : 'Payment confirmed'
+      : unpaid
+        ? 'Closed without payment'
+        : failed
+          ? 'Payment failed'
+          : stopped
+            ? status === 'expired'
+              ? 'Checkout expired'
+              : 'Collection stopped'
+            : elapsed
+              ? 'Time up'
+              : allocating
+                ? admin
+                  ? 'Invite a group leader'
+                  : 'Set up your group'
+                : open
+                  ? leader
+                    ? modifying
+                      ? 'Correct the split'
+                      : ready
+                        ? 'Ready for signatures'
+                        : 'Invite your group'
+                    : !mine || joined(mine)
+                      ? 'Waiting for the group'
+                      : 'Your share, ' + mine.name
+                  : mine && !mine.signed
+                    ? 'Review & sign'
+                    : 'Collecting signatures'
+  const leaderLink =
+    admin && !demo && v.leader
+      ? link(v.leader).replace('#pay/', '#lead/')
+      : undefined
+  const qrItem = shares[qr]
+  const inviteKey = (i: number) =>
+    [v.attempt, i, shares[i].generation].join('/')
+  const feeLine = (i: number) =>
+    (i === 0 ? 'You cover' : shares[0].name + ' covers') +
+    ' the ' +
+    fee(v) +
+    ' XLM network fee.'
+  const receipt = () => {
+    const body = [
+      demo
+        ? 'Practice receipt · no funds moved'
+        : 'CrewCheckout · Stellar testnet',
+      v.title + ' · ' + v.reference + ' · attempt ' + (v.attempt || 1),
+      v.seller + ' · ' + v.merchant,
+      'Order received · ' + v.total + ' USDC',
+      mine ? 'Your contribution · ' + mine.amount + ' USDC' : '',
+      mine?.spent ? 'You paid · ' + mine.spent + ' ' + mine.asset : '',
+      v.fee
+        ? (v.me === 0 ? 'Your fee' : 'Group fee') +
+          ' · ' +
+          decimal(BigInt(v.fee)) +
+          ' XLM'
+        : '',
+      v.confirmedAt
+        ? 'Verified · ' + new Date(v.confirmedAt * 1000).toISOString()
+        : '',
+      v.ledger ? 'Ledger ' + v.ledger + ' · ' + v.hash : '',
+      v.delivered ? 'Delivered' : 'Awaiting merchant delivery',
+      v.delivery,
+      v.policy,
+      v.support,
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/plain' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = (demo ? 'Practice' : 'Testnet') + '-receipt.txt'
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+  return (
+    <div className="crewSpace">
+      <div className="spread groupTop">
+        <span className="pill">{demo ? 'Switch roles' : label}</span>
+        {demo ? (
+          <label className="switch">
+            <select
+              aria-label="Viewing as"
+              value={v.me}
+              onChange={(e) => switchView(+e.target.value)}
+            >
+              <option value={-1}>Merchant</option>
+              <option value={-2}>Group leader</option>
+              {!allocating &&
+                !modifying &&
+                shares.map((s, i) => (
+                  <option key={i} value={i}>
+                    {s.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ) : admin ? (
+          <a href="#history" className="text">
+            <ArrowLeft />
+            My orders
+          </a>
+        ) : null}
+      </div>
+      <div className="grid room">
+        <section className="card">
+          <div className="groupHeading">
+            <h1 ref={title} tabIndex={-1} aria-live="polite">
+              {state}
+            </h1>
+            {running && (
+              <span className="groupTime">
+                <Clock3 />
+                {duration(remaining)}
+              </span>
+            )}
+          </div>
+          {!elapsed && (running || done || status === 'pending') && (
+            <GroupSteps view={view} />
+          )}
+          <div className="groupSummary">
+            <small>
+              {v.title} · {v.reference}
+              {(v.attempt || 1) > 1 ? ' · Attempt ' + v.attempt : ''}
+            </small>
+            <div className="price">
+              {money(mine?.amount || v.total)} <em>USDC</em>
+            </div>
+            {mine && (
+              <p>
+                {mine.name}’s share of {money(v.total)} USDC
+              </p>
+            )}
+            <div>
+              <b>Recipient · {v.seller}</b>
+              {open && mine && !elapsed && (
+                <small>Join before {date(v.expires)} · sign separately</small>
+              )}
+              {demo ? (
+                <small>Practice wallet · No real funds</small>
+              ) : (
+                <>
+                  <code>{v.merchant}</code>
+                  <small>
+                    Confirm the address independently. The seller name is
+                    self-reported.
+                  </small>
+                </>
+              )}
+            </div>
+          </div>
+          {(v.eventDate ||
+            v.quantity ||
+            v.delivery ||
+            v.policy ||
+            v.support) && (
+            <details className="orderTerms" open={!!mine && signing}>
+              <summary>Booking terms & support</summary>
+              {(v.eventDate || v.quantity) && (
+                <p>
+                  {[
+                    v.eventDate,
+                    v.quantity &&
+                      v.quantity +
+                        (v.quantity === '1' ? ' ticket' : ' tickets'),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
+              {v.delivery && (
+                <p>
+                  <b>Delivery</b> · {v.delivery}
+                </p>
+              )}
+              {v.policy && (
+                <p>
+                  <b>Cancellation & refunds</b> · {v.policy}
+                </p>
+              )}
+              {v.support && (
+                <p>
+                  <b>Contact</b> · {v.support}
+                </p>
+              )}
+              <small>The merchant handles delivery and refunds manually.</small>
+            </details>
+          )}
+          {stale && (
+            <div role="alert">
+              {stale}{' '}
+              {canRetry && (
+                <button onClick={() => again((x) => x + 1)}>Retry</button>
+              )}
+            </div>
+          )}
+          {notice && (
+            <div role="status" className="box">
+              {notice}
+            </div>
+          )}
+          {v.blocker && <div role="alert">{v.blocker}</div>}
+          {v.message && !pending && v.message !== v.blocker && (
+            <p className="box">{v.message}</p>
+          )}
+          {pending ? (
+            <div className="box" role="status">
+              <b>
+                {admin ? 'Hold delivery. ' : ''}Do not pay again or create a
+                replacement.
+              </b>
+              <p>
+                {demo
+                  ? stopped
+                    ? 'The signing window closed. The seller waits for evidence before allowing another payment.'
+                    : 'All simulated approvals are in. In the live app, only a verified receipt confirms payment.'
+                  : 'This order may still settle. Keep this reference and return here for the result.'}
+              </p>
+              {v.lastChecked && (
+                <small>Last checked {date(v.lastChecked)}</small>
+              )}
+              {v.escalated && (
+                <p>
+                  Ask the seller to review order {v.reference} with support. The
+                  outcome is still unknown.
+                </p>
+              )}
+              {demo && !stopped && (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    practice({
+                      ...view,
+                      status: 'settled',
+                      me: -1,
+                      confirmedAt: time,
+                      fee: String(shares.length * 100),
+                      shares: shares.map((s) => ({
+                        ...s,
+                        spent:
+                          s.asset === 'USDC'
+                            ? s.amount
+                            : decimal((units(s.amount) + 1n) / 2n),
+                      })),
+                    })
+                  }
+                >
+                  Confirm demo payment <Check />
+                </button>
+              )}
+            </div>
+          ) : elapsed ? (
+            <div className="box">
+              {demo
+                ? 'The practice deadline passed. Restart the demo to try again.'
+                : 'Checking whether this order can still settle. Do not pay again.'}
+            </div>
+          ) : (
+            <>
+              {allocating && admin && (
+                <p>
+                  Send one trusted friend the leader link. They’ll split this
+                  fixed total and send each payer a separate invite. Your seller
+                  page stays private.
+                </p>
+              )}
+              {admin &&
+                (allocating || open || signing) &&
+                (demo || leaderLink) && (
+                  <button
+                    className={allocating ? 'primary' : 'sub'}
+                    disabled={disabled}
+                    onClick={() => (demo ? switchView(-2) : show('leader'))}
+                  >
+                    {demo ? 'Open as group leader' : 'Share leader link'}{' '}
+                    <ArrowRight />
+                  </button>
+                )}
+              {allocating && leader && (
+                <Allocation
+                  view={view}
+                  demo={demo}
+                  disabled={disabled}
+                  submit={(shares) => update('allocate', { shares })}
+                />
+              )}
+              {modifying && (
+                <>
+                  <div className="box">
+                    <b>All current links will stop working.</b>
+                    <p>
+                      Saving clears every wallet and approval. All buyers must
+                      receive fresh invites and join again.
+                    </p>
+                    <button className="sub" onClick={() => edit(undefined)}>
+                      Keep existing split
+                    </button>
+                  </div>
+                  {editing !== view.revision ? (
+                    <div role="alert">
+                      The group changed. Close this edit and review the latest
+                      split.
+                    </div>
+                  ) : (
+                    <Allocation
+                      view={view}
+                      demo={demo}
+                      disabled={disabled}
+                      submit={(shares) => update('revise', { shares })}
+                    />
+                  )}
+                </>
+              )}
+              {ready && leader && !modifying && (
+                <div className="box">
+                  <b>Everyone joined. Are they all here?</b>
+                  <p>
+                    Ask everyone to open their link now. Starting locks all
+                    shares and gives each person up to five minutes to sign,
+                    ending no later than {date(v.expires)}.
+                  </p>
+                  <button
+                    className="primary"
+                    disabled={disabled || remaining < 90}
+                    onClick={() => update('start')}
+                  >
+                    Start signing <ArrowRight />
+                  </button>
+                </div>
+              )}
+              {open && remaining < 90 && (
+                <div role="alert">
+                  Less than 90 seconds remain. Ask the seller for a fresh
+                  attempt after this one closes.
+                </div>
+              )}
+              {open && leader && !ready && !modifying && (
+                <p>
+                  Send each person only their own link. If you’re paying, open
+                  your own invite too. Once everyone joins, you start the
+                  signing clock. Keep this page private.
+                </p>
+              )}
+              {open && admin && (
+                <p>
+                  The group leader is coordinating invites. Once everyone joins,
+                  the leader starts a signing window of up to five minutes. Wait
+                  for payment confirmation before delivery.
+                </p>
+              )}
+              {open && mine && !joined(mine) && (
+                <>
+                  <p>
+                    If you’re not {mine.name}, ask the leader for your own link.
+                  </p>
+                  {mine.needsChange && (
+                    <div role="status" className="box">
+                      The leader can see your change request. Contact them
+                      privately to explain. Join only if these details are
+                      correct.
+                    </div>
+                  )}
+                  <Payment
+                    key={view.me}
+                    view={view}
+                    now={time}
+                    addr={addr}
+                    demo={demo}
+                    disabled={disabled || remaining < 90}
+                    connect={connect}
+                    submit={(selection) => update('join', { selection })}
+                  />
+                  {!mine.needsChange && (
+                    <button
+                      className="text violet"
+                      disabled={disabled}
+                      onClick={() => show('requestChange')}
+                    >
+                      Decline or request a change
+                    </button>
+                  )}
+                </>
+              )}
+              {open && mine && joined(mine) && (
+                <>
+                  <div className="box" role="status">
+                    <b>
+                      Joined · {mine.asset}
+                      {mine.asset === 'XLM'
+                        ? ' limit ' + mine.cap + ' XLM'
+                        : ''}
+                    </b>
+                    <code>{mine.address}</code>
+                    <p>
+                      No funds have moved. Keep this page open or return through
+                      this link. The leader starts signing when everyone is
+                      ready. You’ll have up to five minutes.
+                    </p>
+                  </div>
+                  <button
+                    className="sub"
+                    disabled={disabled}
+                    onClick={() => show('leave')}
+                  >
+                    Leave or change payment
+                  </button>
+                  {demo && (
+                    <button className="sub" onClick={() => switchView(-2)}>
+                      Back to group leader
+                    </button>
+                  )}
+                </>
+              )}
+              {signing && (
+                <div className="box">
+                  <b>Sign by {date(deadline)}</b>
+                  <small>Order closes {date(v.expires)}</small>
+                  {mine ? (
+                    <>
+                      <p>
+                        {mine.signed
+                          ? 'You’ve signed. Wait for the group and ledger confirmation.'
+                          : (mine.asset === 'XLM'
+                              ? 'Maximum spend · ' + mine.cap + ' XLM'
+                              : 'You authorize ' +
+                                money(mine.amount) +
+                                ' USDC') +
+                            (v.me === 0
+                              ? ' plus ' + fee(v) + ' XLM in fees.'
+                              : '.')}
+                      </p>
+                      <small>From your wallet</small>
+                      <code>{mine.address}</code>
+                      <b>
+                        {v.seller} gets {money(mine.amount)} USDC from you
+                      </b>
+                      {v.me !== 0 && <small>{feeLine(v.me)}</small>}
+                    </>
+                  ) : (
+                    <p>
+                      {demo
+                        ? 'Open each participant’s view to simulate signing.'
+                        : leader
+                          ? 'Remind each payer to reopen their original link and sign now.'
+                          : 'The group is signing. Wait for the final receipt.'}
+                    </p>
+                  )}
+                  {mismatch && (
+                    <span role="alert">
+                      The payment details changed since you joined. Stop and
+                      contact the seller.
+                    </span>
+                  )}
+                </div>
+              )}
+              {done && (
+                <>
+                  <div className="box">
+                    <b>
+                      {demo ? 'Demo complete · ' : ''}
+                      {money(v.total)} USDC received by {v.seller}
+                    </b>
+                    <p>
+                      {mine?.spent && (
+                        <>
+                          You paid {money(mine.spent)} {mine.asset}
+                          {mine.asset === 'XLM'
+                            ? ' against a maximum of ' + mine.cap + ' XLM'
+                            : ''}
+                          .{' '}
+                          {v.me === 0 && v.fee
+                            ? 'Network fee · ' +
+                              decimal(BigInt(v.fee)) +
+                              ' XLM. '
+                            : ''}
+                        </>
+                      )}
+                      {demo ? 'No transaction was submitted. ' : ''}
+                      {v.delivered
+                        ? 'The merchant marked this booking as delivered.'
+                        : admin
+                          ? 'Deliver the booking once. Mark it delivered below after handoff.'
+                          : 'Contact the merchant about delivery and keep this reference.'}
+                    </p>
+                  </div>
+                  {v.confirmedAt && (
+                    <small>
+                      Verified {date(v.confirmedAt)}
+                      {demo ? ' · simulation' : ''}
+                    </small>
+                  )}
+                  <button className="sub" onClick={receipt}>
+                    {demo ? 'Download practice receipt' : 'Download receipt'}
+                  </button>
+                  {admin && !v.delivered && (
+                    <button
+                      className="primary"
+                      disabled={disabled}
+                      onClick={() =>
+                        demo ? update('deliver') : show('deliver')
+                      }
+                    >
+                      Mark as delivered <Check />
+                    </button>
+                  )}
+                </>
+              )}
+              {unpaid && (
+                <p>
+                  Expiry verified at ledger {v.checkedLedger}. Contact the
+                  seller if you still need the booking.
+                </p>
+              )}
+              {failed && (
+                <p>
+                  No shares settled. The fee payer may still have been charged a
+                  network fee.
+                </p>
+              )}
+              {stopped && (
+                <p>
+                  This order closed before payment.{' '}
+                  {admin
+                    ? 'Review the booking before retrying.'
+                    : 'Ask the seller if the booking can be reopened.'}
+                </p>
+              )}
+              {restart && (
+                <button
+                  className="sub"
+                  disabled={disabled}
+                  onClick={() => show('retry')}
+                >
+                  Retry order
+                </button>
+              )}
+            </>
+          )}
+          {!allocating &&
+            !modifying &&
+            !pending &&
+            !elapsed &&
+            shares.length > 0 &&
+            (open || signing || done) && (
+              <>
+                <div className="progressBlock">
+                  <div className="spread">
+                    <h2>{open && leader ? 'Invitations' : 'Group progress'}</h2>
+                    <small role="status">
+                      {done
+                        ? 'All shares settled'
+                        : open
+                          ? count + ' of ' + shares.length + ' joined'
+                          : signed + ' of ' + shares.length + ' signed'}
+                    </small>
+                  </div>
+                </div>
+                {leader && open && (
+                  <button
+                    className="text violet"
+                    disabled={disabled}
+                    onClick={() => edit(view.revision || 1)}
+                  >
+                    Correct details
+                  </button>
+                )}
+                {(!mine || signing) &&
+                  shares.map((s, i) => (
+                    <div key={i} className="member">
+                      <div className="person">
+                        <Avatar i={i} name={s.name} />
+                        <div>
+                          <b>
+                            {s.name}
+                            {i === v.me ? ' (you)' : ''}
+                          </b>
+                          <small>
+                            {money(s.amount)} USDC ·{' '}
+                            {done
+                              ? 'Paid'
+                              : s.signed
+                                ? 'Signed'
+                                : joined(s)
+                                  ? 'Joined'
+                                  : leader
+                                    ? activity[inviteKey(i)]
+                                      ? activity[inviteKey(i)] +
+                                        ' · delivery unknown'
+                                      : 'Link ready'
+                                    : 'Waiting'}
+                          </small>
+                          {s.needsChange && (
+                            <small className="warn">
+                              Change requested · contact privately
+                            </small>
+                          )}
+                          {i === 0 && <small>Fee payer · {fee(v)} XLM</small>}
+                          {open && leader && (s.address || s.expected) && (
+                            <small>
+                              {s.address
+                                ? (demo ? s.address : short(s.address)) +
+                                  ' · ' +
+                                  s.asset
+                                : 'Reserved · ' + short(s.expected!)}
+                            </small>
+                          )}
+                        </div>
+                      </div>
+                      {leader && (open || signing) && (demo || v.invites) && (
+                        <div className="actions">
+                          <button
+                            className="sub invitation"
+                            aria-label={
+                              demo && signing
+                                ? (s.signed ? 'View ' : 'Sign as ') + s.name
+                                : (signing
+                                    ? 'Resend to '
+                                    : joined(s)
+                                      ? 'Manage '
+                                      : 'Invite ') + s.name
+                            }
+                            disabled={disabled}
+                            onClick={() => {
+                              if (demo && signing) return switchView(i)
+                              select(i)
+                              show('qr')
+                            }}
+                          >
+                            {demo && signing ? (
+                              <>
+                                {s.signed ? 'View' : 'Sign as ' + s.name}
+                                <ArrowRight />
+                              </>
+                            ) : (
+                              <>
+                                <QrCode />
+                                {signing
+                                  ? 'Resend'
+                                  : joined(s)
+                                    ? 'Manage'
+                                    : 'Invite'}
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                      {signing && s.address && (
+                        <div className="review">
+                          <small>
+                            {s.asset === 'XLM'
+                              ? 'Max ' + s.cap + ' XLM'
+                              : 'Direct USDC'}
+                            {i === 0 ? ' + network fee' : ''}
+                          </small>
+                          <code>{s.address}</code>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                {signing && mine && !mine.signed && (
+                  <>
+                    <p>
+                      Check the recipient and all shares above. Signing approves
+                      this transaction until the deadline, even if collection
+                      stops.
+                    </p>
+                    {!demo && addr && addr !== mine.address && (
+                      <div role="alert">
+                        Switch to your original wallet in Varial and reconnect.
+                      </div>
+                    )}
+                    <div className="payBar">
+                      <small>Your share · {money(mine.amount)} USDC</small>
+                      <button
+                        className="primary"
+                        disabled={disabled || mismatch}
+                        onClick={() =>
+                          demo || addr === mine.address
+                            ? update('sign')
+                            : connect()
+                        }
+                      >
+                        {demo
+                          ? 'Simulate signing as ' + mine.name
+                          : addr === mine.address
+                            ? 'Sign with Varial'
+                            : 'Connect your signing wallet'}
+                        <Wallet />
+                      </button>
+                    </div>
+                    {demo && (
+                      <button
+                        className="text"
+                        onClick={() =>
+                          err(
+                            'Signature declined. The group still needs your approval. Retry only if you agree before the deadline.',
+                          )
+                        }
+                      >
+                        Simulate declining the signature
+                      </button>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          {busy && (
+            <p role="status">
+              Checking this request. Complete any prompt in your wallet.
+            </p>
+          )}
+          {error && (
+            <div role="alert" ref={alertBox}>
+              {error}
+            </div>
+          )}
+          {admin && running && !elapsed && !pending && (
+            <button
+              className="text"
+              disabled={disabled}
+              onClick={() => show('cancel')}
+            >
+              Stop collecting
+            </button>
+          )}
+          {v.ledger && (
+            <div className="box">
+              <b>
+                Ledger {v.ledger} · {v.fee} stroops in fees
+              </b>
+              <a
+                target="_blank"
+                rel="noreferrer"
+                className="text"
+                href={
+                  'https://horizon-testnet.stellar.org/transactions/' + v.hash
+                }
+              >
+                View transaction <ExternalLink />
+              </a>
+            </div>
+          )}
+          {demo && running && !elapsed && (
+            <button
+              className="text"
+              onClick={() =>
+                practice({ ...view, status: 'expired', uncertain: signing })
+              }
+            >
+              Simulate expiry
+            </button>
+          )}
+          {demo && (elapsed || stopped) && (
+            <button
+              className="sub"
+              onClick={() => {
+                edit(undefined)
+                track({})
+                practice({ ...draft!, expires: now() + 1800 })
+              }}
+            >
+              Restart demo
+            </button>
+          )}
+          {demo && (
+            <button className="text violet" onClick={back}>
+              <ArrowLeft />
+              {route === '#create' ? 'Edit demo order' : 'Leave demo'}
+            </button>
+          )}
+        </section>
+        <aside>
+          <div className="ticket">
+            <div className="poster">
+              <Art />
+              <span>
+                <Ticket />
+                Order summary
+              </span>
+              <h2>{v.title}</h2>
+            </div>
+            <div className="stub">
+              <small>Order total</small>
+              <div className="price">
+                {money(v.total)} <em>USDC</em>
+              </div>
+              <p>
+                {v.seller} · {v.reference}
+              </p>
+            </div>
+          </div>
+          <div className="box details">
+            <b>Order details</b>
+            {running && !elapsed && (
+              <p>
+                {signing ? 'Sign by' : 'Join by'} {date(deadline)}
+              </p>
+            )}
+            <p>
+              One exact payment from separate wallets. The merchant handles
+              booking and delivery.
+            </p>
+            {!demo && (
+              <details>
+                <summary>Stellar testnet details</summary>
+                <p>Test USDC issuer</p>
+                <code>{issuer}</code>
+                {v.hash && (
+                  <>
+                    <p>Transaction hash</p>
+                    <code>{v.hash}</code>
+                  </>
+                )}
+              </details>
+            )}
+            {demo && (
+              <p>
+                Practice mode simulates all roles on this device. No live
+                invites, funds or tickets.
+              </p>
+            )}
+          </div>
+        </aside>
+      </div>
+      {modal === 'leader' && leaderLink && running && (
+        <LeaderShare
+          url={leaderLink}
+          title={v.title}
+          total={v.total}
+          close={() => show('')}
+        />
+      )}
+      {modal === 'qr' && leader && qrItem && (open || signing) && !elapsed && (
+        <Invitation
+          key={
+            qr + '-' + qrItem.generation + '-' + qrItem.address + '-' + v.status
+          }
+          title={v.title}
+          share={qrItem}
+          feeLine={feeLine(qr)}
+          deadline={date(deadline)}
+          report={(result) => track((a) => ({ ...a, [inviteKey(qr)]: result }))}
+          url={demo ? undefined : link(v.invites![qr])}
+          busy={busy || !!stale}
+          locked={!open}
+          close={() => show('')}
+          preview={() => switchView(qr)}
+          replace={() => update('replace')}
+        />
+      )}
+      {mine && open && ['leave', 'requestChange'].includes(modal) && (
+        <Dialog
+          title={modal === 'leave' ? 'Leave this split?' : 'Request a change?'}
+          close={() => !busy && show('')}
+        >
+          <p>
+            {modal === 'leave'
+              ? 'Confirm with your original wallet. This removes your payment choice before signing. You can rejoin with the same wallet while your link is active.'
+              : 'The group leader will see that this share needs attention. Contact them privately to decline or explain changes.'}
+          </p>
+          <button
+            className="primary"
+            disabled={disabled}
+            onClick={() => update(modal)}
+          >
+            {modal === 'leave' ? 'Confirm leave' : 'Notify leader'}
+          </button>
+        </Dialog>
+      )}
+      {admin && ['cancel', 'deliver', 'retry'].includes(modal) && (
+        <Dialog
+          title={
+            modal === 'cancel'
+              ? 'Stop collecting?'
+              : modal === 'retry'
+                ? 'Retry this order?'
+                : 'Confirm delivery?'
+          }
+          close={() => !busy && show('')}
+        >
+          <p>
+            {modal === 'cancel'
+              ? 'Stopping does not revoke existing signatures. Wait for a verified outcome before releasing tickets or starting over.'
+              : modal === 'retry'
+                ? 'This creates a new attempt on the same order. Old links will stop working. A new split and fresh approvals are required.'
+                : 'Only confirm after you have actually delivered this booking. This records delivery without sending tickets.'}
+          </p>
+          <button
+            className="primary"
+            disabled={disabled}
+            onClick={() => update(modal)}
+          >
+            {modal === 'cancel'
+              ? 'Stop collecting'
+              : modal === 'retry'
+                ? 'Start new attempt'
+                : 'Confirm delivery'}
+          </button>
+        </Dialog>
+      )}
+    </div>
+  )
+}

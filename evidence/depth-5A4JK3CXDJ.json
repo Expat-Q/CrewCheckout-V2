@@ -1,0 +1,29 @@
+{
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "addresses": {
+    "issuer": "GBA4XCRDXLSUTGA3WJLKS3SPZ2DVPSBH62FLITXZQT33KI5A4JK3CXDJ",
+    "alice": "GCMIR7N3IXAX75VCAGTYIIEYY3VPSU76IFOVUZCDADPVHBBGJ6WFTLZL",
+    "bob": "GDFS4OBXSAKJ3WRET6HTENNB2FTSQJSDVIFHVS5JEEDUJ7WT3QLSEQ6J",
+    "merchant": "GCN7OKTXRVLXZRKYASHQTGWWCMBHW4PFZIVZLS4W3AC4D42R3AB4C3EN",
+    "maker": "GDQHBY7EW5Q3DI3HCSGVDXES7XVIOV5WPVF525477OOO4DBD5ZHBVZS7",
+    "charlie": "GDUJEWT7M5WE5ZZFMTNRWOTMEC3XM2JMKJZYDLFMRQLBNFKSXRG56G5X"
+  },
+  "started": "2026-12-21T21:30:06.283Z",
+  "tests": [],
+  "setup": {
+    "name": "seed",
+    "hash": "e81fb9578e29f3152a4229741ad6b73ae2e274a3c703940468eb64351ce4bd0b",
+    "networkURL": "https://horizon-testnet.stellar.org/transactions/e81fb9578e29f3152a4229741ad6b73ae2e274a3c703940468eb64351ce4bd0b",
+    "sequence": "27371796512636929",
+    "signatureCount": 5,
+    "maxTime": "1797888806",
+    "state": "pending",
+    "postStatus": 200,
+    "rpcStatus": "ERROR",
+    "rejection": {
+      "fee_charged": "1200",
+      "result": "tx_bad_auth_extra",
+      "ext": "v0"
+    }
+  }
+}

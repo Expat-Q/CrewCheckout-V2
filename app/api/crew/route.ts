@@ -1,0 +1,90 @@
+import { pilotLimits } from '../../../service/pilot-limits.mjs'
+import { createStore } from '../../../service/store.mjs'
+import * as stellar from '../../../service/stellar.mjs'
+
+import { createGateway, limits } from '../../../service/gateway.mjs'
+export const runtime = 'nodejs'
+let gateway: ReturnType<typeof createGateway> | undefined
+function respond(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: {
+      ...(status === 429
+        ? { 'Retry-After': String(60 - (Math.floor(Date.now() / 1000) % 60)) }
+        : {}),
+      'Cache-Control': 'no-store, private',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+}
+
+const permit = pilotLimits(limits)
+async function readBody(req: Request) {
+  const limit = 16384
+  if (!req.body || Number(req.headers.get('content-length')) > limit) return
+  const reader = req.body.getReader()
+  const decoder = new TextDecoder()
+  let size = 0,
+    body = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if ((size += value.length) > limit) {
+      await reader.cancel()
+      return
+    }
+    body += decoder.decode(value, { stream: true })
+  }
+  return JSON.parse(body + decoder.decode())
+}
+
+export async function POST(req: Request) {
+  const origin = req.headers.get('origin'),
+    site = req.headers.get('sec-fetch-site')
+  if (
+    !origin ||
+    (origin &&
+      ![
+        'https://' + req.headers.get('host'),
+        'http://' + req.headers.get('host'),
+      ].includes(origin)) ||
+    (site && site !== 'same-origin' && site !== 'none')
+  )
+    return respond({ error: 'Open the original checkout link.' }, 403)
+  if (
+    req.headers.get('content-type')?.split(';')[0].trim() !== 'application/json'
+  )
+    return respond({ error: 'Use JSON for checkout requests.' }, 415)
+  const data = await readBody(req).catch(() => undefined)
+  if (typeof data?.action !== 'string' || !Object.hasOwn(limits, data.action))
+    return respond({ error: 'Invalid checkout request.' }, 400)
+  const budget = permit(data.action, req)
+  if (!budget.allowed)
+    return respond({ error: 'Too many requests. Try again in a minute.' }, 429)
+  function finish(response: Response) {
+    if (budget.cookie) response.headers.append('Set-Cookie', budget.cookie)
+    return response
+  }
+  try {
+    gateway ??= createGateway(createStore(stellar))
+    const result = await gateway(data, origin, req.headers.get('cookie') || '')
+    const reply = respond(result.body)
+    if ('cookie' in result && typeof result.cookie === 'string')
+      reply.headers.set('Set-Cookie', result.cookie)
+    return finish(reply)
+  } catch (error) {
+    const e = error as { publicMessage?: string; httpStatus?: number }
+    if (e?.publicMessage)
+      return finish(respond({ error: e.publicMessage }, e.httpStatus ?? 422))
+    return finish(
+      respond(
+        {
+          error:
+            'Could not verify checkout status. Refresh before trying again.',
+        },
+        503,
+      ),
+    )
+  }
+}

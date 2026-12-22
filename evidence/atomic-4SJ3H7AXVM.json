@@ -1,0 +1,164 @@
+{
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "addresses": {
+    "issuer": "GBLAHV5R2F2MU3KLHEIIBILJTOTKSSLNEVQ4KDNQ7EVVVM4SJ3H7AXVM",
+    "alice": "GCKMTRWBIK7DWXIEHYAXJ2RC5MHGVKNRPWX477OVGDZ3LABX4542E3Q4",
+    "bob": "GCYHZYV6XQTGZLM7FV2MJBW4KZ2QB4QUOQ4OSCVH6FGEH7IIT7T4JFNL",
+    "merchant": "GA7G6Y4DA6NJWWA7F53XALEHFFCJJMKLXBGVU25BODRQSXKMBZ5O6CBM",
+    "maker": "GA4QFKGNPJDBOCK63HAISRJY2QYNWHOP3AOTNAL2NOBXKDIXXU4GFTZD"
+  },
+  "started": "2026-12-21T17:26:35.586Z",
+  "tests": [
+    {
+      "name": "over-limit",
+      "before": {
+        "alice": {
+          "sequence": "27359255208132608",
+          "xlm": "100.0000000",
+          "crew": "20.0000000",
+          "selling": "0.0000000"
+        },
+        "bob": {
+          "sequence": "27359255208132608",
+          "xlm": "100.0000000",
+          "crew": "0",
+          "selling": "0"
+        },
+        "merchant": {
+          "sequence": "27359255208132608",
+          "xlm": "100.0000000",
+          "crew": "0.0000000",
+          "selling": "0.0000000"
+        },
+        "maker": {
+          "sequence": "27359255208132608",
+          "xlm": "100.0000000",
+          "crew": "20.0000000",
+          "selling": "10.0000000"
+        }
+      },
+      "quotes": [
+        {
+          "source_asset_type": "native",
+          "source_amount": "12.0000000",
+          "destination_asset_type": "credit_alphanum12",
+          "destination_asset_code": "CREWUSD",
+          "destination_asset_issuer": "GBLAHV5R2F2MU3KLHEIIBILJTOTKSSLNEVQ4KDNQ7EVVVM4SJ3H7AXVM",
+          "destination_amount": "6.0000000",
+          "path": []
+        }
+      ],
+      "limit": "11",
+      "signers": [
+        "alice",
+        "bob"
+      ],
+      "hash": "2e181225919137bdceb18bfb7aa9a0f9df81867efa6d7cb853aac2b8987aeac0",
+      "networkURL": "https://horizon-testnet.stellar.org/transactions/2e181225919137bdceb18bfb7aa9a0f9df81867efa6d7cb853aac2b8987aeac0",
+      "sequence": "27359255208132609",
+      "signatureCount": 2,
+      "maxTime": "1797874205",
+      "state": "pending",
+      "postStatus": 200,
+      "rpcStatus": "PENDING"
+    }
+  ],
+  "setup": {
+    "name": "seed",
+    "hash": "71f677d2bfa8d3b05c0b4cb668e24259008647fcfa50360093c99fd05f905fbb",
+    "networkURL": "https://horizon-testnet.stellar.org/transactions/71f677d2bfa8d3b05c0b4cb668e24259008647fcfa50360093c99fd05f905fbb",
+    "sequence": "27359242323230721",
+    "signatureCount": 4,
+    "maxTime": "1797874191",
+    "state": "confirmed",
+    "postStatus": 200,
+    "rpcStatus": "PENDING",
+    "ledger": 6370073,
+    "closedAt": "2026-12-21T17:27:02Z",
+    "successful": true,
+    "feeStroops": "1000",
+    "resultXdr": "AAAAAAAAA+gAAAAAAAAACgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAABAAAAAAAAAAAAAAABAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAADkCqM16RhcJXtnAiUU41DDbHc/YHTaBemuDdQ0XvThiAAAAAAAVV38AAAACQ1JFV1VTRAAAAAAAAAAAAFYD17HRdMptSzkQgKFpm6apSW0lYcUNsPkrWrOSTs/wAAAAAAAAAAAF9eEAAAAAAgAAAAEAAAAAAAAAAAAAAAA=",
+    "result": {
+      "fee_charged": "1000",
+      "result": {
+        "tx_success": [
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "create_account": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "change_trust": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "change_trust": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "change_trust": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "payment": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "payment": "success"
+            }
+          },
+          {
+            "op_inner": {
+              "manage_sell_offer": {
+                "success": {
+                  "offers_claimed": [],
+                  "offer": {
+                    "created": {
+                      "seller_id": "GA4QFKGNPJDBOCK63HAISRJY2QYNWHOP3AOTNAL2NOBXKDIXXU4GFTZD",
+                      "offer_id": "1398655",
+                      "selling": {
+                        "credit_alphanum12": {
+                          "asset_code": "CREWUSD",
+                          "issuer": "GBLAHV5R2F2MU3KLHEIIBILJTOTKSSLNEVQ4KDNQ7EVVVM4SJ3H7AXVM"
+                        }
+                      },
+                      "buying": "native",
+                      "amount": "100000000",
+                      "price": {
+                        "n": 2,
+                        "d": 1
+                      },
+                      "flags": 0,
+                      "ext": "v0"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ext": "v0"
+    }
+  }
+}

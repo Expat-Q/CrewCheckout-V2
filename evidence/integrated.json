@@ -1,0 +1,17 @@
+{
+  "network": "TESTNET",
+  "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "setup": "5613c8fa1be47ff4afeaa24849a0e54d77faf2d312c477ee78b7ddab0ab3c1df",
+  "hash": "c2353da38f1af83ba6a32d2c8b336860047d9491b37f304daf408d553064198d",
+  "merchant": "GAQQW27SWFRMDQPSWM3ELLJH4D3F2EXGD5JWZPLH7O5W22O6I6DKDDIZ",
+  "direct": "GDEDKHKCNWZXDYOQVJIYWGSHHDUDFYVZFQXG5ZIL22GFBNZE2GBMOGQL",
+  "routed": "GDZJLTSVTDRQCPFLQB7W47XM64J5K7TAHSAQM5J3NNAOAVPVUO7URRLZ",
+  "quote": "2.7851017",
+  "cap": "3.0636118",
+  "ledger": 6378671,
+  "fee": "200",
+  "closed": "2026-12-22T05:23:32Z",
+  "spent": "2.7851017",
+  "after": "10.0000000",
+  "method": "In-memory SQLite, two independent SDK signers and the checkout store and provider. Browser wallet and HTTP layers not exercised. Merchant opened in setup."
+}

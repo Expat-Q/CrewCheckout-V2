@@ -1,0 +1,1081 @@
+// A single, private SQLite store for the local testnet pilot. No client-provided
+// receipt, transaction body, signer field, or status can advance an invoice.
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { StrKey } from '@stellar/stellar-sdk'
+import { units, combine, verifyReply } from '../prototype/signatures.mjs'
+
+const secret = () => randomBytes(24).toString('base64url')
+const digest = (s) => createHash('sha256').update(s).digest('hex')
+const matches = (hex, hash) =>
+  timingSafeEqual(Buffer.from(hex, 'hex'), Buffer.from(hash, 'hex'))
+const validKey = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{32}$/.test(s)
+const invite = (admin, i, generation = 0) =>
+  createHmac('sha256', admin)
+    .update('crew-slot-' + i + (generation ? '-' + generation : ''))
+    .digest('base64url')
+    .slice(0, 32)
+const check = (ok, message, status = 400) => {
+  if (!ok)
+    throw Object.assign(new Error(message), {
+      publicMessage: message,
+      httpStatus: status,
+    })
+}
+function label(value, max, field) {
+  check(
+    typeof value === 'string' &&
+      value.trim() &&
+      value.trim().length <= max &&
+      !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(value),
+    'Check the ' + field + '.',
+  )
+  return value.trim()
+}
+function amount(value) {
+  try {
+    return units(value)
+  } catch {
+    check(false, 'Use a positive amount with at most seven decimal places.')
+  }
+}
+function wallet(value) {
+  check(
+    typeof value === 'string' &&
+      value.length === 56 &&
+      StrKey.isValidEd25519PublicKey(value),
+    'Enter a valid Stellar public address starting with G.',
+  )
+  return value
+}
+// Only authenticated merchant requests may enter issue/recover. The owner
+// credential is derived from an installation key, never from a public address.
+const canonical = (s) =>
+  label(s, 64, 'order reference').normalize('NFKC').trim().toLowerCase()
+const leaderKey = (admin, attempt) => invite(admin, 'leader-' + attempt)
+function installationKey(file, hasOrders) {
+  if (file === ':memory:') return randomBytes(32)
+  const path = file + '.order-key'
+  if (!hasOrders) {
+    try {
+      writeFileSync(path, randomBytes(32), { flag: 'wx', mode: 0o600 })
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e
+    }
+  }
+  // Do not silently mint a new key on restart or after a partial restore.
+  const bytes = readFileSync(path)
+  if (bytes.length !== 32) throw Error('Restore the original order key.')
+  return bytes
+}
+function saleDetails(payload) {
+  const values = {}
+  for (const [field, limit] of Object.entries({
+    eventDate: 32,
+    quantity: 3,
+    delivery: 120,
+    support: 120,
+    policy: 120,
+  })) {
+    if (payload[field] === '' || payload[field] === undefined) continue
+    values[field] = label(payload[field], limit, field)
+  }
+  if (values.quantity)
+    check(
+      /^[1-9]\d{0,2}$/.test(values.quantity),
+      'Enter a quantity from 1 to 999.',
+    )
+  if (values.eventDate) {
+    const time = Date.parse(values.eventDate + 'T00:00:00Z')
+    check(
+      /^\d{4}-\d{2}-\d{2}$/.test(values.eventDate) &&
+        Number.isFinite(time) &&
+        new Date(time).toISOString().slice(0, 10) === values.eventDate,
+      'Enter a valid event date.',
+    )
+  }
+  return values
+}
+function validate(payload, now) {
+  const { total, minutes, shares } = payload
+  check(
+    Array.isArray(shares) && shares.length >= 2 && shares.length <= 5,
+    'Choose two to five participants.',
+  )
+  check(
+    Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440,
+    'Choose an expiry between 1 and 1440 minutes.',
+  )
+  const rows = shares.map((s) => ({
+    name: label(s?.name, 40, 'participant name'),
+    amount: s.amount,
+    ...(s.expected ? { expected: wallet(s.expected) } : {}),
+    signed: false,
+  }))
+  const names = rows.map((s) =>
+    s.name.normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase(),
+  )
+  check(
+    new Set(names).size === names.length,
+    'Give each person a distinct name, such as Ada K. and Ada O.',
+  )
+  const reserved = rows.map((s) => s.expected).filter(Boolean)
+  check(
+    new Set([...reserved, payload.merchant]).size === reserved.length + 1,
+    'Use different wallets for each payer and the recipient.',
+  )
+  check(
+    rows.reduce((n, s) => n + amount(s.amount), 0n) === amount(total),
+    'Shares must add up to the checkout total.',
+  )
+  return {
+    id: secret(),
+    title: label(payload.title, 100, 'checkout title'),
+    total,
+    merchant: wallet(payload.merchant),
+    expires: now + minutes * 60,
+    status: 'open',
+    shares: rows,
+  }
+}
+const stale = 'Checkout changed. Refresh and try again.'
+const denied = 'This checkout link is invalid.'
+const pending = 'Checking Stellar for confirmation. Do not pay again.'
+const closed =
+  'Signing window closed. We will keep checking for ledger confirmation. Do not pay again.'
+const inFlight = (o) =>
+  o.status === 'pending' ||
+  (o.hash && ['expired', 'cancelled'].includes(o.status))
+
+export function createStore(
+  provider,
+  file = join(process.cwd(), 'local', 'crew.sqlite'),
+  now = () => Math.floor(Date.now() / 1000),
+) {
+  if (file !== ':memory:')
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(file)
+  db.exec(`
+    PRAGMA busy_timeout=5000;
+    PRAGMA journal_mode=WAL;
+    PRAGMA synchronous=FULL;
+    CREATE TABLE IF NOT EXISTS crew(
+      id TEXT PRIMARY KEY, revision INTEGER NOT NULL, auth TEXT NOT NULL,
+      body TEXT NOT NULL, signatures TEXT NOT NULL,
+      hash TEXT UNIQUE, activeSource TEXT UNIQUE, nextPoll INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS crew_orders(
+      merchant TEXT NOT NULL, ref TEXT NOT NULL, id TEXT NOT NULL UNIQUE,
+      terms TEXT NOT NULL, PRIMARY KEY(merchant,ref)
+    );
+    CREATE TABLE IF NOT EXISTS crew_requests(
+      merchant TEXT NOT NULL, request TEXT NOT NULL, id TEXT NOT NULL,
+      PRIMARY KEY(merchant,request)
+    );
+    CREATE TABLE IF NOT EXISTS crew_archive(
+      id TEXT NOT NULL, attempt INTEGER NOT NULL, hash TEXT UNIQUE, result TEXT NOT NULL,
+      PRIMARY KEY(id,attempt)
+    );
+    CREATE TABLE IF NOT EXISTS crew_replaced(
+      id TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(id,digest)
+    );
+    CREATE TRIGGER IF NOT EXISTS crew_rotate AFTER UPDATE OF auth ON crew
+    WHEN old.auth <> new.auth BEGIN
+      INSERT OR IGNORE INTO crew_replaced(id,digest)
+      SELECT old.id, value FROM json_each(old.auth)
+      WHERE value NOT IN (SELECT value FROM json_each(new.auth));
+    END;
+    CREATE TABLE IF NOT EXISTS crew_outbox(
+      id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, ledger INTEGER NOT NULL
+    );
+  `)
+  const read = db.prepare('SELECT * FROM crew WHERE id=?')
+  const update =
+    db.prepare(`UPDATE crew SET revision=revision+1,auth=?,body=?,signatures=?,hash=?,activeSource=?,nextPoll=?
+      WHERE id=? AND revision=?`)
+  let privateKey
+  function credentials(id) {
+    privateKey ??= installationKey(
+      file,
+      !!db.prepare('SELECT 1 FROM crew_orders LIMIT 1').get(),
+    )
+    const admin = createHmac('sha256', privateKey)
+      .update('owner/' + id)
+      .digest('base64url')
+      .slice(0, 32)
+    const record = read.get(id)
+    if (record)
+      check(
+        matches(JSON.parse(record.auth)[0], digest(admin)),
+        'The order key does not match. Restore the original order key.',
+        503,
+      )
+    return { id, admin }
+  }
+  function atomic(fn) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const data = fn()
+      db.exec('COMMIT')
+      return data
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  const lookup = db.prepare(
+    'SELECT id,terms FROM crew_orders WHERE merchant=? AND ref=?',
+  )
+  function recover(payload) {
+    const record = lookup.get(
+      wallet(payload.merchant),
+      canonical(payload.reference),
+    )
+    check(record, 'No order was found for this wallet and reference.', 404)
+    return credentials(record.id)
+  }
+  async function issue(payload) {
+    const merchant = wallet(payload.merchant)
+    const reference = label(payload.reference, 64, 'order reference')
+    const ref = canonical(reference)
+    const seller = label(payload.seller, 80, 'seller name')
+    const title = label(payload.title, 100, 'checkout title')
+    const { minutes, total, requestId } = payload
+    check(validKey(requestId), 'Use a valid order request ID.')
+    check(
+      Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440,
+      'Choose an expiry between 1 and 1440 minutes.',
+    )
+    const details = saleDetails(payload)
+    check(
+      minutes >= 2,
+      'Choose at least two minutes to allow time for signing.',
+    )
+    const terms = JSON.stringify([
+      title,
+      seller,
+      minutes,
+      String(amount(total)),
+      ...(Object.keys(details).length ? [details] : []),
+    ])
+    const request = digest(requestId)
+    function replay() {
+      const oldRequest = db
+        .prepare('SELECT id FROM crew_requests WHERE merchant=? AND request=?')
+        .get(merchant, request)
+      const prior = lookup.get(merchant, ref)
+      check(
+        !oldRequest || oldRequest.id === prior?.id,
+        'That request already belongs to a different order. Recover the original order.',
+        409,
+      )
+      if (!prior) return
+      check(
+        terms === prior.terms,
+        'That order reference already exists with different terms. Recover the original order.',
+        409,
+      )
+      db.prepare('INSERT OR IGNORE INTO crew_requests VALUES(?,?,?)').run(
+        merchant,
+        request,
+        prior.id,
+      )
+      return credentials(prior.id)
+    }
+    const existing = atomic(replay)
+    if (existing) return existing
+    await provider.merchantCheck(merchant, total)
+    // Re-read both keys under the writer lock, also when two clients issue
+    // concurrently and the eligibility check crossed a process boundary.
+    return atomic(() => {
+      const prior = replay()
+      if (prior) return prior
+      const auth = credentials(secret())
+      const o = {
+        id: auth.id,
+        ...details,
+        merchant,
+        seller,
+        title,
+        total,
+        reference,
+        minutes,
+        expires: now() + minutes * 60,
+        attempt: 1,
+        status: 'allocating',
+        shares: [],
+      }
+      const keys = [auth.admin, leaderKey(auth.admin, 1)].map(digest)
+      db.prepare(
+        'INSERT INTO crew(id,revision,auth,body,signatures) VALUES(?,0,?,?,?)',
+      ).run(o.id, JSON.stringify(keys), JSON.stringify(o), '{}')
+      db.prepare('INSERT INTO crew_orders VALUES(?,?,?,?)').run(
+        merchant,
+        ref,
+        o.id,
+        terms,
+      )
+      db.prepare('INSERT INTO crew_requests VALUES(?,?,?)').run(
+        merchant,
+        request,
+        o.id,
+      )
+      return auth
+    })
+  }
+  // Legacy fixture entry point for the original isolated CLI/test flows.
+  function create(payload) {
+    const o = validate(payload, now())
+    const admin = secret(),
+      invites = o.shares.map((_, i) => invite(admin, i))
+    const auth = JSON.stringify([admin, ...invites].map(digest))
+    db.prepare(
+      'INSERT INTO crew(id,revision,auth,body,signatures) VALUES(?,0,?,?,?)',
+    ).run(o.id, auth, JSON.stringify(o), '{}')
+    return { id: o.id, admin, invites }
+  }
+  function load(id, token) {
+    check(validKey(id) && validKey(token), denied, 403)
+    const r = read.get(id)
+    check(r, denied, 403)
+    const h = digest(token)
+    const idx = JSON.parse(r.auth).findIndex((a) => matches(a, h))
+    if (
+      idx < 0 &&
+      db
+        .prepare('SELECT 1 FROM crew_replaced WHERE id=? AND digest=?')
+        .get(id, h)
+    )
+      check(
+        false,
+        'This link was replaced and is now invalid. Ask for the newest private link.',
+        410,
+      )
+    check(idx >= 0, denied, 403)
+    const row = unpack(r)
+    row.me =
+      idx === 0 ? -1 : row.o.attempt ? (idx === 1 ? -2 : idx - 2) : idx - 1
+    return row
+  }
+  function unpack(r) {
+    return {
+      o: JSON.parse(r.body),
+      sigs: JSON.parse(r.signatures),
+      revision: r.revision,
+      auth: r.auth,
+      next: r.nextPoll,
+    }
+  }
+  function owner(id, token) {
+    try {
+      const { me, o } = load(id, token)
+      return me === -1 ? o.merchant : null
+    } catch (e) {
+      if (e.httpStatus === 403) return null
+      throw e
+    }
+  }
+  function allocate(row, payload) {
+    const { me, o } = row
+    check(me === -2, 'Only the group leader can allocate shares.', 403)
+    const revising = payload.action === 'revise'
+    if (revising) check(row.revision === payload.revision, stale, 409)
+    check(
+      o.status === (revising ? 'open' : 'allocating'),
+      'This order is no longer accepting a split.',
+      409,
+    )
+    const { shares } = validate({ ...o, shares: payload.shares }, now())
+    // Every rotation increments the row revision. Using the next revision
+    // prevents a removed slot from regaining an old URL if the group grows.
+    if (revising) {
+      for (const share of shares) share.generation = row.revision + 1
+      delete o.blocker
+    }
+    const keys = JSON.parse(row.auth).slice(0, 2)
+    row.auth = JSON.stringify([
+      ...keys,
+      ...shares.map((s, i) => digest(invite(payload.token, i, s.generation))),
+    ])
+    o.shares = shares
+    o.status = 'open'
+    save(row)
+  }
+  async function retry(row, payload) {
+    const { o } = row
+    check(
+      o.attempt &&
+        ((o.status === 'failed' && o.ledger) ||
+          (o.status === 'unpaid' && o.checkedLedger) ||
+          (!o.hash && ['cancelled', 'expired'].includes(o.status))),
+      'Only a confirmed failure or an unsigned closed order can restart.',
+      409,
+    )
+    await provider.merchantCheck(o.merchant, o.total)
+    const { id, merchant, title, total, seller, reference, minutes } = o
+    const attempt = o.attempt + 1
+    row.o = {
+      ...saleDetails(o),
+      id,
+      merchant,
+      seller,
+      title,
+      total,
+      reference,
+      minutes,
+      expires: now() + minutes * 60,
+      attempt,
+      status: 'allocating',
+      shares: [],
+    }
+    row.auth = JSON.stringify(
+      [payload.token, leaderKey(payload.token, attempt)].map(digest),
+    )
+    row.sigs = {}
+    row.next = 0
+    atomic(() => {
+      save(row)
+      db.prepare('INSERT INTO crew_archive VALUES(?,?,?,?)').run(
+        id,
+        o.attempt,
+        o.hash ?? null,
+        JSON.stringify({
+          status: o.status,
+          ledger: o.ledger,
+          fee: o.fee,
+          checkedLedger: o.checkedLedger,
+          ended: now(),
+        }),
+      )
+    })
+  }
+  // Never drop a source reservation just because a signed payment timed out.
+  // The settlement worker releases it only after authoritative confirmation.
+  function save(row) {
+    const { o, revision, sigs, next } = row
+    const source =
+      o.status === 'signing' || inFlight(o) ? o.shares[0].address : null
+    try {
+      const changed = update.run(
+        row.auth,
+        JSON.stringify(o),
+        JSON.stringify(sigs),
+        o.hash ?? null,
+        source,
+        next,
+        o.id,
+        revision,
+      )
+      check(changed.changes === 1, stale, 409)
+      row.revision++
+    } catch (e) {
+      if (e.errcode === 2067)
+        check(
+          false,
+          'Another checkout already uses this transaction or fee payer. Check the earlier checkout first.',
+          409,
+        )
+      throw e
+    }
+  }
+  function history(merchant) {
+    return db
+      .prepare(
+        'SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.merchant=? ORDER BY m.rowid DESC LIMIT 30',
+      )
+      .all(wallet(merchant))
+      .map((record) => {
+        const row = unpack(record)
+        expire(row)
+        const {
+          id,
+          reference,
+          title,
+          total,
+          status,
+          delivered,
+          attempt,
+          expires,
+        } = row.o
+        return {
+          id,
+          reference,
+          title,
+          total,
+          status,
+          delivered: !!delivered,
+          paid: status === 'settled' ? total : '0',
+          joined: row.o.shares.filter((s) => s.address).length,
+          signed: row.o.shares.filter((s) => s.signed).length,
+          count: row.o.shares.length,
+          maxTime: row.o.maxTime,
+          serverTime: now(),
+          uncertain: !!inFlight(row.o),
+          attempt,
+          expires,
+        }
+      })
+  }
+  function view({ o, me, revision }, token) {
+    if (!token) return // The background worker has no user session.
+    const result = {
+      ...o,
+      revision,
+      me,
+      serverTime: now(),
+      uncertain: !!inFlight(o),
+      delivered: !!o.delivered,
+    }
+    if (o.attempt && me === -1) result.leader = leaderKey(token, o.attempt)
+    if (me === -2 || (!o.attempt && me === -1))
+      result.invites = o.shares.map((s, i) => invite(token, i, s.generation))
+    result.shares = o.shares.map((s, i) => {
+      const share = { ...s, joined: !!s.address }
+      if (me !== -2 && (me !== -1 || o.attempt)) {
+        delete share.generation
+        if (me !== i) delete share.expected
+      }
+      if (me >= 0 && me !== i) delete share.needsChange
+      if (me >= 0 && me !== i && o.status !== 'signing') {
+        if (o.attempt) {
+          share.name = i === 0 ? s.name : 'Payer ' + (i + 1)
+          share.amount = '0'
+        }
+        delete share.address
+        delete share.spent
+        delete share.cap
+        delete share.asset
+      }
+      return share
+    })
+    if (me < 0 || o.status !== 'signing') delete result.unsigned
+    if (o.blocker)
+      result.blocker =
+        o.blocker.owner === me
+          ? o.blocker.private
+          : me >= 0 && o.status === 'open'
+            ? 'Another person needs to check payment readiness. The group leader can help.'
+            : o.blocker.shared
+    return result
+  }
+  function problem(o, e, owner, step) {
+    const index = e.merchant
+      ? -1
+      : Number.isInteger(e.payer) && o.shares[e.payer]
+        ? e.payer
+        : owner
+    const who = index === -1 ? 'The merchant' : o.shares[index]?.name
+    const reason = who
+      ? who + ' needs to check payment readiness.'
+      : 'The group payment check did not complete.'
+    const shared = reason + ' ' + step
+    return {
+      owner: index,
+      shared,
+      private: e.publicMessage ? e.publicMessage + ' ' + step : shared,
+    }
+  }
+  function expire(row) {
+    const { o } = row
+    if (
+      ['allocating', 'open', 'signing'].includes(o.status) &&
+      now() >= (o.maxTime ?? o.expires)
+    ) {
+      delete o.blocker
+      o.status = 'expired'
+      o.message = o.hash ? closed : 'This checkout has expired.'
+      row.sigs = {}
+      save(row)
+    }
+  }
+  async function poll(row, token) {
+    const { o } = row
+    if (!inFlight(o) || row.next > now()) return view(row, token)
+    // Short polling lease limits reconciliation load across browsers and
+    // expires on a crash. It grants no permission to resubmit.
+    row.next = now() + 45
+    o.reviewSince ??= now()
+    save(row)
+    let proof
+    try {
+      proof = await provider.reconcile(o)
+    } catch {
+      // Transport errors and malformed responses are inconclusive.
+    }
+    o.lastChecked = now()
+    if (
+      proof?.status === 'unpaid' &&
+      o.hash &&
+      proof.hash === o.hash &&
+      now() > o.maxTime &&
+      Number.isSafeInteger(proof.checkedLedger) &&
+      proof.checkedLedger > 0 &&
+      Number.isSafeInteger(proof.closedAt) &&
+      proof.closedAt > o.maxTime
+    ) {
+      o.status = 'unpaid'
+      o.checkedLedger = proof.checkedLedger
+      o.message =
+        'The deadline passed without this payment using the source wallet sequence. No shares settled. The seller may restart the same order.'
+      delete o.blocker
+      delete o.escalated
+      row.sigs = {}
+      save(row)
+      return view(row, token)
+    }
+    if (
+      !proof ||
+      !['settled', 'failed'].includes(proof.status) ||
+      !Number.isSafeInteger(proof.ledger) ||
+      proof.ledger <= 0 ||
+      typeof proof.fee !== 'string' ||
+      !/^\d+$/.test(proof.fee)
+    ) {
+      o.checks = (o.checks ?? 0) + 1
+      row.next =
+        now() + Math.min(300, 5 * 2 ** Math.min(6, Math.max(0, o.checks - 2)))
+      if (now() - o.reviewSince >= 600) {
+        o.escalated = true
+        o.message =
+          'Payment still unconfirmed. Do not repay or deliver. Ask the merchant to review order ' +
+          (o.reference ?? o.id.slice(0, 8)) +
+          ' with support.'
+      }
+      save(row)
+      return view(row, token)
+    }
+    delete o.blocker
+    delete o.escalated
+    o.status = proof.status
+    if (proof.status === 'settled') o.confirmedAt = now()
+    o.ledger = proof.ledger
+    o.fee = proof.fee
+    if (
+      proof.status === 'settled' &&
+      Array.isArray(proof.spent) &&
+      proof.spent.length === o.shares.length
+    )
+      o.shares.forEach((s, i) => {
+        s.spent = proof.spent[i]
+      })
+    o.message =
+      o.status === 'settled'
+        ? 'Payment confirmed on Stellar testnet.'
+        : proof.message ||
+          'Payment failed. No contributions settled. A network fee may apply.'
+    row.sigs = {}
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      save(row)
+      if (o.status === 'settled')
+        db.prepare('INSERT INTO crew_outbox VALUES(?,?,?)').run(
+          o.id,
+          o.hash,
+          o.ledger,
+        )
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      if (token && e.httpStatus === 409) return view(load(o.id, token), token)
+      throw e
+    }
+    return view(row, token)
+  }
+  const reservedSource = db.prepare('SELECT 1 FROM crew WHERE activeSource=?')
+  async function joinSlot(row, payload) {
+    const { o, me } = row
+    check(me >= 0, 'Use a participant invitation.', 403)
+    check(
+      o.status === 'open',
+      'This checkout is no longer open for edits.',
+      409,
+    )
+    const address = wallet(payload.address),
+      asset = payload.asset,
+      s = o.shares[me]
+    check(
+      !s.address,
+      'This share is already joined. Ask the organizer to replace the invitation to start over.',
+      409,
+    )
+    check(
+      !s.expected || address === s.expected,
+      'This invitation is reserved for another wallet. Switch accounts or contact the organizer.',
+      403,
+    )
+    check(
+      address !== o.merchant &&
+        !o.shares.some(
+          (x, i) =>
+            i !== me && (x.address === address || x.expected === address),
+        ),
+      'Each participant and the merchant must use a different wallet.',
+    )
+    check(asset === 'USDC' || asset === 'XLM', 'Choose test USDC or XLM.')
+    const cap = asset === 'USDC' ? s.amount : payload.cap
+    amount(cap)
+    check(
+      (payload.feePayer === undefined || payload.feePayer === (me === 0)) &&
+        (payload.feeStroops === undefined ||
+          payload.feeStroops === (me === 0 ? 100 * o.shares.length : 0)) &&
+        (payload.amount === undefined ||
+          amount(payload.amount) === amount(s.amount)) &&
+        (payload.merchant === undefined || o.merchant === payload.merchant) &&
+        (payload.reference === undefined || o.reference === payload.reference),
+      'The invitation differs from this order. Review the current details.',
+      409,
+    )
+    Object.assign(s, { address, asset, cap })
+    const failedCheck = (e, isPayer) => {
+      // A failed eligibility check must never leave an unverified claim.
+      delete s.address
+      delete s.asset
+      delete s.cap
+      o.blocker = problem(
+        o,
+        e,
+        isPayer ? me : null,
+        'Once resolved, ' + s.name + ' can join again.',
+      )
+      save(row)
+      check(
+        false,
+        o.blocker.owner === me ? o.blocker.private : o.blocker.shared,
+        422,
+      )
+    }
+    const checkSource = () => {
+      if (reservedSource.get(o.shares[0].address)) {
+        failedCheck(
+          {
+            payer: 0,
+            publicMessage:
+              'This fee payer is waiting for a previous order. Resolve it first or choose another wallet.',
+          },
+          false,
+        )
+      }
+    }
+    if (o.attempt) {
+      if (me === 0) checkSource()
+      try {
+        await provider.payerCheck(o, me)
+      } catch (e) {
+        failedCheck(e, true)
+      }
+    }
+    if (o.blocker?.owner === me) delete o.blocker
+    delete s.needsChange
+    check(
+      o.expires > now(),
+      'The checkout expired before readiness checks finished.',
+      409,
+    )
+    // Legacy CLI fixtures only. Verified merchant orders always wait for the leader.
+    if (!o.attempt && o.shares.every((x) => x.address)) return freeze(row)
+    save(row)
+  }
+  async function freeze(row, payload) {
+    const { o, me } = row
+    if (o.attempt) {
+      check(me === -2, 'Only the group leader can start signing.', 403)
+      check(payload.revision === row.revision, stale, 409)
+      check(
+        o.status === 'open' &&
+          o.shares.length >= 2 &&
+          o.shares.every((s) => s.address),
+        'Wait for everyone to join before starting.',
+        409,
+      )
+      check(
+        o.expires - now() >= 90,
+        'Less than 90 seconds remain. Ask the seller to restart after expiry.',
+        409,
+      )
+      check(
+        !reservedSource.get(o.shares[0].address),
+        'This fee payer is still committed to another payment. Wait or change wallets.',
+        409,
+      )
+    }
+    let built
+    try {
+      built = await provider.build(o)
+    } catch (e) {
+      if (o.attempt) {
+        o.blocker = problem(
+          o,
+          e,
+          null,
+          'Resolve this before the leader starts signing again.',
+        )
+        save(row)
+        check(false, o.blocker.shared, 422)
+      }
+      check(
+        false,
+        e.publicMessage ||
+          'Could not prepare this payment. Check accounts and quotes, then try again.',
+        422,
+      )
+    }
+    const { unsigned, hash, maxTime } = built
+    const time = now()
+    check(
+      Number.isSafeInteger(maxTime) &&
+        maxTime - time >= (o.attempt ? 90 : 1) &&
+        maxTime <= Math.min(o.expires, time + 300) &&
+        typeof unsigned === 'string' &&
+        typeof hash === 'string' &&
+        /^[a-f0-9]{64}$/.test(hash),
+      'No valid signing window. Refresh the checkout.',
+      409,
+    )
+    check(
+      !db.prepare('SELECT 1 FROM crew_archive WHERE hash=?').get(hash),
+      'This payment was previously attempted. Wait for new terms.',
+      409,
+    )
+    delete o.blocker
+    Object.assign(o, { unsigned, hash, maxTime, status: 'signing' })
+    save(row)
+  }
+  function withdraw(row, payload) {
+    const { o, me } = row
+    check(me >= 0, 'A personal link is required.', 403)
+    check(o.status === 'open', 'Changes are locked after signing starts.', 409)
+    const share = o.shares[me]
+    if (payload.action === 'leave') {
+      check(
+        share.address &&
+          share.address === payload.address &&
+          o.reference === payload.reference &&
+          o.attempt === payload.attempt,
+        'Verify the wallet that joined this order.',
+        403,
+      )
+      // A forwarded copy cannot seize an unrestricted invitation after a verified exit.
+      share.expected = share.address
+      delete share.address
+      delete share.asset
+      delete share.cap
+    } else {
+      check(!share.address, 'Verify your wallet to leave a joined share.', 409)
+      if (share.needsChange) return
+    }
+    if (o.blocker?.owner === me) delete o.blocker
+    share.needsChange = true
+    save(row)
+  }
+  async function sign(row, payload) {
+    const { o, me, sigs } = row
+    check(me >= 0, 'Use a participant invitation.', 403)
+    check(
+      o.status === 'signing',
+      'This checkout is not collecting signatures.',
+      409,
+    )
+    const s = o.shares[me]
+    check(!s.signed, 'Your signature was already accepted.', 409)
+    try {
+      verifyReply(o.unsigned, o.hash, s.address, payload.signed)
+    } catch {
+      check(
+        false,
+        'Invalid signature. Check your wallet, network and transaction details.',
+        422,
+      )
+    }
+    s.signed = true
+    sigs[s.address] = payload.signed
+    if (!o.shares.every((x) => x.signed)) {
+      save(row)
+      return view(row, payload.token)
+    }
+    const envelope = combine(o.unsigned, o.hash, sigs)
+    try {
+      await provider.preflight(o)
+    } catch (e) {
+      s.signed = false
+      delete sigs[s.address]
+      if (e.retryable === false || now() >= o.maxTime) {
+        o.status = now() >= o.maxTime ? 'expired' : 'cancelled'
+        o.message =
+          'Signing stopped. Checking the original payment. Do not sign or pay again.'
+        o.blocker = problem(
+          o,
+          e,
+          null,
+          'Frozen terms cannot be changed. Wait for confirmation.',
+        )
+        row.sigs = {}
+      } else {
+        o.blocker = problem(
+          o,
+          e,
+          null,
+          'The last approval was not submitted. ' +
+            s.name +
+            ' may try the unchanged review again before expiry.',
+        )
+      }
+      save(row)
+      check(
+        false,
+        o.blocker.owner === me ? o.blocker.private : o.blocker.shared,
+        422,
+      )
+    }
+    check(now() < o.maxTime, 'Signing has expired.', 409)
+    // Only one caller wins this durable claim. The final envelope remains in
+    // memory only. On a crash or ambiguous result, recover by hash, never resend.
+    row.sigs = {}
+    delete o.blocker
+    o.reviewSince = now()
+    o.status = 'pending'
+    o.message = pending
+    row.next = now() + 5
+    save(row)
+    try {
+      await provider.submit(envelope)
+    } catch {
+      /* Reconcile every outcome */
+    }
+    const current = load(o.id, payload.token)
+    if (current.revision === row.revision) current.next = 0
+    return poll(current, payload.token)
+  }
+  async function handle(payload) {
+    check(
+      payload && typeof payload === 'object' && !Array.isArray(payload),
+      'Invalid request.',
+    )
+    const { action, id, token } = payload
+    if (action === 'issue') return issue(payload)
+    if (action === 'recover') return recover(payload)
+    if (action === 'create') return create(payload)
+    const row = load(id, token)
+    const { o, me } = row
+    expire(row)
+    if (action === 'get') return poll(row, token)
+    if (action === 'allocate' || action === 'revise') {
+      allocate(row, payload)
+      return view(row, token)
+    }
+    if (['retry', 'cancel', 'deliver'].includes(action)) {
+      check(me === -1, 'Only the merchant can manage this order.', 403)
+      check(!o.attempt || payload.attempt === o.attempt, stale, 409)
+    }
+    if (action === 'retry') {
+      await retry(row, payload)
+      return view(row, token)
+    }
+    if (action === 'deliver') {
+      check(
+        o.status === 'settled' && o.ledger,
+        'Only confirmed payments can be marked delivered.',
+        409,
+      )
+      if (!o.delivered) {
+        o.delivered = true
+        o.deliveredAt = now()
+        save(row)
+      }
+      return view(row, token)
+    }
+    if (action === 'sign') return sign(row, payload)
+    if (action === 'start') await freeze(row, payload)
+    else if (action === 'leave' || action === 'requestChange')
+      withdraw(row, payload)
+    else if (action === 'join') await joinSlot(row, payload)
+    else if (action === 'replace') {
+      check(
+        me === (o.attempt ? -2 : -1),
+        'Only the group organizer can replace an invitation.',
+        403,
+      )
+      check(
+        o.status === 'open',
+        'Invitations are locked once signing starts.',
+        409,
+      )
+      const i = payload.index
+      check(
+        Number.isInteger(i) && i >= 0 && i < o.shares.length,
+        'Select a participant.',
+      )
+      const share = o.shares[i]
+      check(
+        payload.generation === (share.generation ?? 0) &&
+          (payload.previous ?? '') === (share.address ?? ''),
+        stale,
+        409,
+      )
+      share.generation = (share.generation ?? 0) + 1
+      delete share.address
+      delete share.needsChange
+      delete share.asset
+      delete share.cap
+      const auth = JSON.parse(row.auth)
+      if (o.blocker?.owner === i) delete o.blocker
+      auth[i + (o.attempt ? 2 : 1)] = digest(invite(token, i, share.generation))
+      row.auth = JSON.stringify(auth)
+      save(row)
+    } else if (action === 'cancel') {
+      check(me === -1, 'Only the merchant can cancel.', 403)
+      check(
+        ['allocating', 'open', 'signing'].includes(o.status),
+        'This checkout can no longer be cancelled.',
+        409,
+      )
+      delete o.blocker
+      o.status = 'cancelled'
+      o.message = o.hash
+        ? 'Collection stopped. Checking payment. Existing signatures cannot be revoked. Do not repay or deliver yet.'
+        : 'The merchant cancelled this checkout.'
+      row.sigs = {}
+      save(row)
+    } else check(false, 'Unknown checkout action.')
+    return view(row, token)
+  }
+  async function sweep() {
+    // Query once per pass, reread each row just before claiming the lease.
+    // Independent worker instances share the same revision condition as UI polls.
+    const due = db
+      .prepare(
+        `
+      SELECT id FROM crew
+      WHERE nextPoll<=? AND
+       ((hash IS NOT NULL AND json_extract(body,'$.status') IN ('pending','expired','cancelled'))
+        OR (json_extract(body,'$.status') IN ('open','allocating','signing')
+            AND coalesce(json_extract(body,'$.maxTime'),json_extract(body,'$.expires'))<=?))
+      ORDER BY nextPoll LIMIT 100
+    `,
+      )
+      .all(now(), now())
+    let errors = 0
+    for (const { id } of due) {
+      try {
+        const row = unpack(read.get(id))
+        expire(row)
+        if (inFlight(row.o)) await poll(row)
+      } catch (e) {
+        if (e.httpStatus !== 409) errors++
+      }
+    }
+    const escalated = db
+      .prepare(
+        "SELECT count(*) AS count FROM crew WHERE json_extract(body,'$.escalated')=1",
+      )
+      .get().count
+    return { examined: due.length, errors, escalated }
+  }
+  return { handle, owner, history, sweep, close: () => db.close() }
+}

@@ -1,0 +1,120 @@
+// Testnet-only validation spike. No transport, secret input or persistence.
+import { Keypair, Networks, StrKey, Transaction, TransactionBuilder } from '@stellar/stellar-sdk'
+
+function check(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+export function units(value) {
+  check(typeof value === 'string' && /^(0|[1-9]\d{0,11})(\.\d{1,7})?$/.test(value), 'Invalid decimal')
+  const [whole, fraction = ''] = value.split('.')
+  const n = BigInt(whole) * 10_000_000n + BigInt(fraction.padEnd(7, '0'))
+  check(n > 0n && n <= 9223372036854775807n, 'Amount out of range')
+  return n
+}
+
+// Caller must fetch a fresh TESTNET Horizon record independently.
+export function checkSignerAccount(address, account) {
+  const [master] = account.signers
+  const { low_threshold: low, med_threshold: medium } = account.thresholds
+  check(StrKey.isValidEd25519PublicKey(address) && account.account_id === address &&
+    account.signers.length === 1 && master.type === 'ed25519_public_key' &&
+    master.key === address && [master.weight, low, medium].every(x => Number.isInteger(x) && x >= 0 && x <= 255) &&
+    master.weight >= Math.max(1, low, medium), 'Unsupported signer policy')
+}
+
+const digest = tx => Buffer.from(tx.hash()).toString('hex')
+function parse(xdr) {
+  check(typeof xdr === 'string' && xdr.length <= 8192, 'Invalid envelope size')
+  const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET)
+  check(tx instanceof Transaction && tx.toEnvelope().type === 'envelopeTypeTx' &&
+    tx.toXDR() === xdr, 'Expected canonical v1 XDR')
+  return tx
+}
+
+function inspect(unsignedXdr) {
+  const tx = parse(unsignedXdr)
+  const ops = tx.operations
+  check(!tx.signatures.length && ops.length >= 2 && ops.length <= 5, 'Expected unsigned group transaction')
+  check(tx.tx.ext.type === 'v0' && tx.tx.cond.type === 'precondTime' &&
+    tx.memo.type === 'none' && tx.timeBounds.minTime === '0', 'Unsupported memo or preconditions')
+  const now = BigInt(Math.floor(Date.now() / 1000))
+  const end = BigInt(tx.timeBounds.maxTime)
+  check(end > now && end <= now + 300n, 'Expired or invalid time window')
+  check(BigInt(tx.sequence) > 0n && BigInt(tx.fee) > 0n, 'Invalid sequence or fee')
+  const sources = ops.map(op => op.source)
+  check(tx.source === sources[0] && new Set(sources).size === ops.length &&
+    sources.every(a => a && StrKey.isValidEd25519PublicKey(a)), 'Expected independent explicit sources')
+  const merchant = ops[0].destination
+  check(merchant && StrKey.isValidEd25519PublicKey(merchant) &&
+    !sources.includes(merchant), 'Invalid merchant')
+  let asset
+  let total = 0n
+  const shares = ops.map(op => {
+    check(op.destination === merchant, 'Inconsistent merchant')
+    const direct = op.type === 'payment'
+    check(direct || (op.type === 'pathPaymentStrictReceive' && op.sendAsset.isNative() &&
+      op.path.length === 0), 'Unsupported operation or route')
+    const dest = direct ? op.asset : op.destAsset
+    check(!dest.isNative() && !sources.includes(dest.issuer) && merchant !== dest.issuer,
+      'Invalid settlement asset or issuer')
+    asset ??= dest.toString()
+    check(asset === dest.toString(), 'Inconsistent settlement asset')
+    const amount = units(direct ? op.amount : op.destAmount)
+    total += amount
+    return { address: op.source, amount, sendAsset: direct ? asset : 'native',
+      sendMax: direct ? amount : units(op.sendMax) }
+  })
+  return { tx, merchant, asset, total, shares }
+}
+
+// Call BEFORE freeze/signing with independently authenticated, ordered commitments.
+// Asset identifiers use "CODE:G..." or "native". Fee is total stroops.
+export function review(unsignedXdr, intent) {
+  const { tx, merchant, asset, total, shares } = inspect(unsignedXdr)
+  check(intent.network === Networks.TESTNET && intent.merchant === merchant && intent.asset === asset &&
+    units(intent.total) === total && intent.sequence === tx.sequence && intent.fee === tx.fee &&
+    intent.maxTime === tx.timeBounds.maxTime && Array.isArray(intent.shares) &&
+    intent.shares.length === shares.length, 'Invoice mismatch')
+  for (const [i, actual] of shares.entries()) {
+    const agreed = intent.shares[i]
+    check(agreed.address === actual.address && agreed.sendAsset === actual.sendAsset &&
+      units(agreed.amount) === actual.amount && units(agreed.sendMax) === actual.sendMax,
+      'Contribution mismatch')
+  }
+  return digest(tx)
+}
+
+// Use a trusted stored digest from review(), never one supplied in the wallet reply.
+export function combine(unsignedXdr, expectedHashHex, signedByAddress) {
+  const { tx, shares } = inspect(unsignedXdr)
+  check(digest(tx) === expectedHashHex, 'Frozen hash mismatch')
+  check(signedByAddress && Object.getPrototypeOf(signedByAddress) === Object.prototype &&
+    Object.keys(signedByAddress).length === shares.length, 'Wrong signer count')
+  for (const { address } of shares) {
+    check(Object.hasOwn(signedByAddress, address), 'Missing signer')
+    const sig = verifyOne(tx, expectedHashHex, address, signedByAddress[address])
+    tx.signatures.push(sig)
+  }
+  return tx.toXDR()
+}
+
+function verifyOne(tx, expectedHashHex, address, signedXdr) {
+  const reply = parse(signedXdr)
+  check(digest(reply) === expectedHashHex && reply.signatures.length === 1,
+    'Changed body or wrong signature count')
+  const key = Keypair.fromPublicKey(address)
+  const [sig] = reply.signatures
+  check(Buffer.from(key.signatureHint()).equals(Buffer.from(sig.hint.value)) &&
+    sig.signature.value.length === 64 && key.verify(tx.hash(), sig.signature.value),
+    'Invalid signature')
+  return sig
+}
+
+export function verifyReply(unsignedXdr, expectedHashHex, address, signedXdr) {
+  const { tx, shares } = inspect(unsignedXdr)
+  check(digest(tx) === expectedHashHex && shares.some(s => s.address === address),
+    'Frozen hash or signer mismatch')
+  verifyOne(tx, expectedHashHex, address, signedXdr)
+  return true
+}

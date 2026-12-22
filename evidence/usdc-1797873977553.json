@@ -1,0 +1,79 @@
+{
+  "network": "TESTNET",
+  "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "A": "GCF3YTLBZPVPBB4UYY5T6DOHPRB6OFXMUQIP5DPBOLRKWGNVERY5PQFA",
+  "B": "GDEVBSY2XCPU7X76XQ6VMO3JMVSUQN4DJL7EADVUJDQFQU3JGOKDLJSP",
+  "M": "GAMBRPF3Q7AB5XSTJEJ6GFLMJUPHVX3X6OVEHDIBJPBSAE5KUMR2GX3X",
+  "steps": [
+    {
+      "label": "create accounts and trustlines",
+      "id": "5e4165247f1dacf1329de69d846640ba1863660d7f010e90558813848a689c8a",
+      "submitted": "2026-12-21T17:26:26.516Z",
+      "success": true
+    },
+    {
+      "at": "2026-12-21T17:26:33.383Z",
+      "quote": {
+        "source_asset_type": "native",
+        "source_amount": "1.8406029",
+        "destination_asset_type": "credit_alphanum4",
+        "destination_asset_code": "USDC",
+        "destination_asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "destination_amount": "4.0000000",
+        "path": []
+      },
+      "sendMax": "1.9326331"
+    },
+    {
+      "label": "obtain 4 test USDC on public testnet market",
+      "id": "27bdb6daee7ceff2fd3357ac7939ab8af3a5c62ecf91a1aa5179d22b00d6f3c8",
+      "submitted": "2026-12-21T17:26:33.562Z",
+      "success": true
+    },
+    {
+      "at": "2026-12-21T17:26:40.815Z",
+      "quote": {
+        "source_asset_type": "native",
+        "source_amount": "2.7609046",
+        "destination_asset_type": "credit_alphanum4",
+        "destination_asset_code": "USDC",
+        "destination_asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "destination_amount": "6.0000000",
+        "path": []
+      },
+      "sendMax": "2.8989499"
+    },
+    {
+      "label": "combined checkout",
+      "id": "df89570e1b71f848ba94ab9174e84afe185850f4aa823cda806d8267c17b8c9e",
+      "submitted": "2026-12-21T17:26:41.366Z"
+    }
+  ],
+  "before": [
+    {
+      "address": "GCF3YTLBZPVPBB4UYY5T6DOHPRB6OFXMUQIP5DPBOLRKWGNVERY5PQFA",
+      "seq": "27359220848394242",
+      "xlm": "9798.1593471",
+      "usdc": "4.0000000"
+    },
+    {
+      "address": "GDEVBSY2XCPU7X76XQ6VMO3JMVSUQN4DJL7EADVUJDQFQU3JGOKDLJSP",
+      "seq": "27359229438328832",
+      "xlm": "100.0000000",
+      "usdc": "0"
+    },
+    {
+      "address": "GAMBRPF3Q7AB5XSTJEJ6GFLMJUPHVX3X6OVEHDIBJPBSAE5KUMR2GX3X",
+      "seq": "27359229438328832",
+      "xlm": "100.0000000",
+      "usdc": "0.0000000"
+    }
+  ],
+  "afterRestart": "CONFIRMATION_PENDING",
+  "receipt": {
+    "id": "df89570e1b71f848ba94ab9174e84afe185850f4aa823cda806d8267c17b8c9e",
+    "closed": "2026-12-21T17:26:42Z",
+    "fee": "200",
+    "success": true
+  }
+}
