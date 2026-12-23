@@ -2,7 +2,7 @@
 
 **Sell a pair of tickets as one booking. Let each buyer pay their own share from a different wallet, without anyone fronting the full price.**
 
-[Watch the 2:14 demo](judge/CrewCheckout-Demo.mp4) · [90-second judge guide](JUDGES.md) · [Check both ledger results](docs/PROOF.md) · [Stellar Hacks Full Orbit](https://www.risein.com/programs/stellar-hacks-full-orbit)
+[Watch the 2:14 demo](judge/CrewCheckout-Demo.mp4) · [90-second judge guide](JUDGES.md) · [Check both ledger results](docs/PROOF.md) · [Stellar Hacks Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
 **No wallet required.** Download the source, unzip it and open [judge/CrewCheckout.html](judge/CrewCheckout.html) locally for the simulation. [Hosted testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) requires owner sign-in. The recorded checkout used the local server with SDK test signers.
 
@@ -62,9 +62,9 @@ The failure used a controlled order book and a different asset. The earlier two-
 
 [OneTab](https://devpost.com/software/onetab) demonstrates shared atomic payment with equal test USDC shares. [Plug](https://www.useplug.co/help/payments/split-payment) addresses group tickets with individual payments. [StellarSplit](https://github.com/Stellar-split) supports contributions over time. CrewCheckout combines merchant-defined terms, unequal shares and capped mixed inputs in one settlement. The tradeoff is coordinating everyone before expiry. [Comparison and sources](docs/COMPETITORS.md) · [Merchant study plan](docs/MERCHANT-STUDY.md). Demand and time savings remain unmeasured.
 
-## Run and verify
+## How to run
 
-Use Node 24.24.0 and npm 11.21.3 from the project root. No environment file or wallet is needed for the saved proof.
+Use Node 24.24.0 and npm 11.21.3 from the project root. No secrets or environment variables are required for the default local pilot. Optional settings in [.env.example](.env.example) are `PORT=3000` and `CREW_BIND=127.0.0.1`. The evidence reader needs no wallet.
 
 ```sh
 node scripts/proof.mjs
@@ -90,4 +90,4 @@ npm run test:edge
 
 **Testnet only.** The browser exercise used SDK keys in isolated sessions. Physical devices, installed Varial approval prompts and hosted settlement remain open checks. Quotes can expire. Invitations are sensitive. An unrestricted invite can be claimed by its first eligible holder. Verify the recipient separately. The pilot provides no inventory lock, automatic ticket issuance or dispute protection.
 
-Built by **Expat-Q** with AI assistance for implementation, testing, documentation and demo production. Uses Stellar SDK, Varial SDK, Horizon, Friendbot, Next.js, React and the [locked dependencies](package-lock.json). The test fixtures use fictional names. [Work history and disclosures](SUBMISSION.md) distinguish the pilot from earlier experiments.
+Built by **Expat-Q** with AI assistance for implementation, testing, documentation and demo production. Uses Stellar SDK, Varial SDK, Horizon, Friendbot, Next.js, React and the [locked dependencies](package-lock.json). See the [third-party notices](THIRD-PARTY-NOTICES.txt) for the offline demo. The test fixtures use fictional names. [Work history and disclosures](SUBMISSION.md) distinguish the pilot from earlier experiments.
