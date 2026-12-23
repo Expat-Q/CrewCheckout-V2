@@ -1,4 +1,4 @@
-// Test-only browser transport. The two SDK keypairs exist in this process only.
+// Test-only browser transport. The three SDK keypairs exist in this process only.
 // No installed extension or saved browser profile is used. Only for a trusted local testnet build.
 import {
   Asset,
