@@ -1,34 +1,93 @@
 # CrewCheckout
 
-[Open the private testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) · [Test on separate devices](docs/DEVICES.md) · [Hosted pilot details](docs/HOSTED.md)
+**Sell a pair of tickets as one booking. Let each buyer pay their own share from a different wallet, without anyone fronting the full price.**
 
-[Deployment guide](docs/DEPLOYMENT.md) · [Phase 3 changes](docs/PHASE-3.md) · [Merchant study](docs/MERCHANT-STUDY.md) · [Testnet results](docs/TESTNET.md)
+[Watch the 2:14 demo](judge/CrewCheckout-Demo.mp4) · [90-second judge guide](JUDGES.md) · [Check both ledger results](docs/PROOF.md) · [Stellar Hacks Full Orbit](https://www.risein.com/programs/stellar-hacks-full-orbit)
 
-A merchant sells one group pass. A group leader divides its fixed price between two to five wallets. Each buyer reviews their share, proves control of their wallet and signs the same Stellar testnet transaction. The seller receives the full test USDC amount on success. Signing does not reserve funds. An included failed transaction can still consume a network fee.
+**No wallet required.** Download the source, unzip it and open [judge/CrewCheckout.html](judge/CrewCheckout.html) locally for the simulation. [Hosted testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) requires owner sign-in. The recorded checkout used the local server with SDK test signers.
 
-## Try it offline
+[![Courtyard Live’s payment screen showing both tickets settled for 10 test USDC](judge/Payment.jpg)](judge/CrewCheckout-Demo.mp4)
 
-Open CrewCheckout-Preview.html in a browser and follow [the walkthrough](docs/DEMO-SCRIPT.md). The role switcher, wallet actions, quotes and receipts are simulated. Choose Try the buyer demo to begin directly as Tobi. For custom sample orders choose **Sell a group pass**. Real invitations require the server.
+*The actual seller screen from [Stellar testnet ledger 6,399,099](https://horizon-testnet.stellar.org/transactions/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4/operations). Ada paid 4 test USDC. Tobi spent 2.8825897 test XLM to deliver the other 6 test USDC.*
 
-## Run the testnet pilot
+## Who takes the risk on half a booking?
 
-Use Node 24.24, persistent writable storage, outbound access to Stellar testnet and a compatible Varial wallet. Use a single trusted application process. In the project directory run
+Imagine Courtyard Live sells two tickets together for 10 USDC. Ada can pay 4. Tobi has XLM. Ada could cover both tickets and chase Tobi later. If the seller accepts separate transfers and only Ada pays, the seller has to decide whether to hold the pair or return her money.
 
-```sh
-npm ci
-npm run build
-node scripts/pilot.mjs
+CrewCheckout gives a seller **one settlement decision**. Each buyer approves a specific contribution. The transfers settle together or none of them settle. The network can still charge a fee. This suits wallet-ready groups who can sign together. Independent links make more sense when seats can be sold individually or friends need days to pay.
+
+## One booking, three roles
+
+1. **Merchant** sets the price, terms, expiry and receiving wallet, then shares the leader link privately.
+2. **Group leader** divides the total among two to five people. Each gets a different invite or QR code. The leader can lock a share to a known wallet. A leader who pays also needs a personal invite.
+3. **Buyers** prove control of distinct wallets. Names help people recognize their shares. Each chooses test USDC or a capped XLM conversion. The first payer accepts the network fee. Joining reserves nothing.
+4. **Sign together.** The leader starts a short signing window. Buyers reopen their invitations and sign the same transaction. One signature alone cannot settle the pair.
+5. **Verify, then deliver.** The merchant gets one confirmed total and each payer gets a receipt. On a timeout, delivery stays blocked while the coordinator checks the original hash. Delivery and refunds are manual.
+
+## Why Stellar matters
+
+| What the group needs | What enforces it |
+| --- | --- |
+| Each person controls their debit | Different operation sources and [verified signatures on one body](prototype/signatures.mjs) |
+| Tobi limits XLM while the seller gets exactly 6 USDC | [Strict-receive path payment](service/stellar.mjs) with a fixed destination amount and a `sendMax` ceiling |
+| No half-paid pair | A direct payment and the conversion run inside one atomic Stellar transaction |
+| Safe action after a lost response | [Durable submission claim](service/store.mjs) and [Horizon reconciliation](service/stellar.mjs) before release |
+
+Splitting these into independent sends would lose the all-or-nothing guarantee. There is no pooled account or deployed smart contract. The app coordinates signatures and Stellar executes classic operations.
+
+```mermaid
+flowchart TD
+  M[Merchant] -->|Terms and receiving proof| C[Checkout service]
+  L[Group leader] -->|Shares and invitations| C
+  B[Buyer wallets] <-->|Review and sign| C
+  C <-->|Order and pending claim| D[SQLite or D1]
+  C -->|One signed transaction| S[Stellar testnet]
+  S -->|Horizon receipt and operations| C
+  C -->|Verified payment| M
 ```
 
-Check http://127.0.0.1:3000/api/health for readiness. The supervisor already runs the settlement checker. The worker checks evidence even when browsers close. It never resubmits a payment. Protect and back up the database and its order key together in local/. In-memory sessions and proof challenges require a fresh login after server restart. Do not use ephemeral storage, multiple app replicas or public production hosting for this pilot.
+[Architecture and trust boundaries](docs/ARCHITECTURE.md) · [Security checks](docs/SECURITY.md) · [Hosted runtime](docs/HOSTED.md)
 
-1. Open http://127.0.0.1:3000 and choose **Sell a group pass**. Use a new booking reference per sale. Connect the merchant's testnet wallet with an authorized USDC trustline and enough receiving capacity. Confirm the recipient, price and deadline. Keep the seller link private. Use order history with the same wallet to recover an existing sale.
-2. Send only the leader link to the coordinator. Anyone holding it can manage invitations. The leader assigns equal or custom amounts, optionally locks each share to a known wallet, then sends each buyer their own link or QR. To pay as leader, include yourself and open your personal invite.
-3. Use separate profiles on the same computer for localhost links. A phone needs a reachable secure origin. Each buyer checks the seller and destination independently, chooses USDC or an XLM quote with a spending limit, and proves wallet ownership. The first share also covers the network fee. Keep personal links private. The leader checks that everyone is online and selects Start signing. Each payer returns to the original invitation to sign within five minutes or before the order expires, whichever comes first. At least 90 seconds must remain to start.
-4. Wait for verified settlement before releasing the pass. Marking delivery records a manual handoff. During review, keep the original reference and avoid replacement sales. A timeout, missing receipt or cancelled collection alone cannot rule out settlement of an already signed transaction.
+## Check the outcome
 
-## Check the build
+| Filmed or recorded case | Expected | Observed |
+| --- | --- | --- |
+| [Two buyers, test USDC](docs/filmed-run.json) | One merchant, 4 + 6, at most 4 XLM for the conversion | 0 → 10 test USDC. Two receipts. Fee of 200 stroops. |
+| [Separate three-payer test, self-issued CREWUSD](https://horizon-testnet.stellar.org/transactions/6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0) | Last conversion needs 16 XLM against a 13 XLM cap | `over_sendmax`. Merchant stayed at 0. First buyer kept 20 CREWUSD. Fee of 300 stroops. |
+| [Simulated provider timeout](edge/check.mjs) | Keep the original attempt locked | Pending state persisted and delivery remained blocked in the browser test. |
 
-Run `node --test tests/*.test.mjs wallet/*.test.mjs` for the offline suite. Use `npm run preview` to regenerate the HTML or `npm run dev` for development. Network demo scripts are separate, opt-in testnet exercises.
+The failure used a controlled order book and a different asset. The earlier two-operation low-cap attempt timed out and remains inconclusive. [Verify each claim](docs/PROOF.md) or [read the transcript](docs/DEMO-SCRIPT.md).
 
-See [implementation and limitations](docs/FRONTEND.md). Earlier prototype scripts, evidence and technical notes describe previous experiments and do not establish live verification of this release.
+## Where this differs
+
+[OneTab](https://devpost.com/software/onetab) demonstrates shared atomic payment with equal test USDC shares. [Plug](https://www.useplug.co/help/payments/split-payment) addresses group tickets with individual payments. [StellarSplit](https://github.com/Stellar-split) supports contributions over time. CrewCheckout combines merchant-defined terms, unequal shares and capped mixed inputs in one settlement. The tradeoff is coordinating everyone before expiry. [Comparison and sources](docs/COMPETITORS.md) · [Merchant study plan](docs/MERCHANT-STUDY.md). Demand and time savings remain unmeasured.
+
+## Run and verify
+
+Use Node 24.24.0 and npm 11.21.3 from the project root. No environment file or wallet is needed for the saved proof.
+
+```sh
+node scripts/proof.mjs
+node scripts/proof.mjs --live
+```
+
+The second command only reads Horizon. If testnet resets, the archived records remain available. For the full local pilot, allow outbound testnet access and persistent writable storage.
+
+```sh
+npm ci && npm run build && npm run pilot
+```
+
+Open [localhost](http://127.0.0.1:3000) and choose **Try the buyer demo** for practice. A real testnet order needs funded test accounts, the required trustlines and compatible wallet profiles. [Set up the wallets](docs/DEVICES.md). The Node supervisor checks pending payments even after browsers close. Run one process and protect the database and order key together.
+
+```sh
+node --test tests/*.test.mjs wallet/*.test.mjs
+npm run test:edge
+```
+
+[Run the opt-in testnet exercise](JUDGES.md) · [Deployment](docs/DEPLOYMENT.md) · [Submission overview](SUBMISSION.md)
+
+## Limits and credits
+
+**Testnet only.** The browser exercise used SDK keys in isolated sessions. Physical devices, installed Varial approval prompts and hosted settlement remain open checks. Quotes can expire. Invitations are sensitive. An unrestricted invite can be claimed by its first eligible holder. Verify the recipient separately. The pilot provides no inventory lock, automatic ticket issuance or dispute protection.
+
+Built by **Expat-Q** with AI assistance for implementation, testing, documentation and demo production. Uses Stellar SDK, Varial SDK, Horizon, Friendbot, Next.js, React and the [locked dependencies](package-lock.json). The test fixtures use fictional names. [Work history and disclosures](SUBMISSION.md) distinguish the pilot from earlier experiments.
