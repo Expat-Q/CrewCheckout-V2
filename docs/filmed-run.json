@@ -1,0 +1,57 @@
+{
+  "browser": {
+    "network": "Test SDF Network ; September 2015",
+    "kind": "SDK signers in independent Chromium sessions",
+    "reference": "CS-1798019101900",
+    "setup": "8856fe3ebd0f87541d74c38736ca1c7821df2d0b96a6efa7375fd1522b8c1961",
+    "hash": "c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4",
+    "ledger": 6399099,
+    "createdAt": "2026-12-23T09:45:53Z",
+    "merchant": "GCW5P62JLOPJ5J55AUY2MJLB6ZNH3JN56JVC2VOGR6WPTLHIWBLCFSZ7",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "usdcBefore": "0.0000000",
+    "usdcAfter": "10.0000000",
+    "feeStroops": "200",
+    "firstShareUSDC": "4",
+    "secondShareUSDC": "6",
+    "secondSpentXLM": "2.8825897",
+    "limitXLM": "4",
+    "receipts": 2,
+    "deliveryRecorded": true
+  },
+  "horizon": {
+    "transaction": {
+      "hash": "c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4",
+      "successful": true,
+      "ledger": 6399099,
+      "created_at": "2026-12-23T09:45:53Z",
+      "fee_charged": "200",
+      "operation_count": 2
+    },
+    "operations": [
+      {
+        "type": "payment",
+        "from": "GBX7FW3QEY5XR4R35HJCPD6CMZU3ONKYVH5ON4NZOG6DVX4GXBFJUISX",
+        "to": "GCW5P62JLOPJ5J55AUY2MJLB6ZNH3JN56JVC2VOGR6WPTLHIWBLCFSZ7",
+        "asset_code": "USDC",
+        "asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "amount": "4.0000000",
+        "transaction_hash": "c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4",
+        "transaction_successful": true
+      },
+      {
+        "type": "path_payment_strict_receive",
+        "from": "GDBBU2CPCA2A2EY4AVVLBVL564BAA7WB37MMKCC2ZW7VUXQPKGODCCMA",
+        "to": "GCW5P62JLOPJ5J55AUY2MJLB6ZNH3JN56JVC2VOGR6WPTLHIWBLCFSZ7",
+        "asset_code": "USDC",
+        "asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "amount": "6.0000000",
+        "source_amount": "2.8825897",
+        "source_max": "4.0000000",
+        "source_asset_type": "native",
+        "transaction_hash": "c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4",
+        "transaction_successful": true
+      }
+    ]
+  }
+}

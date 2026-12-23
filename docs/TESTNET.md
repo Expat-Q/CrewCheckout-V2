@@ -13,5 +13,5 @@ The ledger checks independently fetched the transaction and both operations from
 
 The offline suite passed 62 tests. Separate browser tests covered withdrawal and rejoining, timeout with blocked delivery, wallet unlock, invalid and replaced invitations, rate limiting and recovery from a service failure. The first outage fixture accidentally included a retry delay header and expected an immediate retry. The corrected test exercises a plain 503 separately from a 429 with Retry-After.
 
-Real Varial prompts, physical phones, native sharing, container execution and hosted HTTPS remain unverified. These results establish testnet behavior only. See [the deployment checks](DEPLOYMENT.md) and [the merchant study](MERCHANT-STUDY.md).
+The private HTTPS deployment is documented in [Hosted pilot](HOSTED.md). Real Varial prompts, physical phones, native sharing, container execution and a hosted payment remain unverified. These results establish testnet behavior only. See [the deployment checks](DEPLOYMENT.md) and [the merchant study](MERCHANT-STUDY.md).
 

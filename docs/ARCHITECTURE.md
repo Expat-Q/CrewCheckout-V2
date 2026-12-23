@@ -1,47 +1,50 @@
-# Proposed testnet architecture
+# How a booking becomes a payment
 
-One Next.js App Router project with TypeScript, Tailwind and server-only PostgreSQL access. A durable reconciliation job can run on a schedule. SQLite here exercises the locking and recovery model locally. No database service or deployment has been provisioned.
+**Safety rule** • A seller should release one pass only after the exact signed transaction succeeds and its operations match the order. “Everyone joined”, two signatures and a submission response are each insufficient.
 
-~~~mermaid
+```mermaid
 flowchart TD
-  M[Merchant] -->|Order and shares| C[Checkout API]
-  P[Buyer wallets] -->|Commitments| C
-  C -->|Same unsigned XDR| P
-  P -->|One signature each| V[Verifier]
-  C --> D[(PostgreSQL)]
-  V --> D
-  D --> W[Submission worker]
-  W --> H[Stellar testnet]
-  H --> R[Receipt reconciler]
-  R --> D
-  D --> F[Booking outbox]
-  F --> M
-~~~
+    M["Merchant wallet"] -->|Proof of recipient control| U["React checkout"]
+    L["Leader link holder"] -->|Shares and invitations| U
+    B["Buyer wallets"] -->|Join proofs and signed copies| U
+    U -->|Scoped requests| C["Checkout coordinator"]
+    C -->|Unsigned transaction for review| U
+    C <-->|Revision and pending claim| S["SQLite locally or D1 hosted"]
+    C -->|Read balances and quotes| H["Horizon on Stellar testnet"]
+    C -->|Combined transaction| N["Stellar network via Horizon"]
+    N -->|Ledger result| H
+    H -->|Hash and operation evidence| C
+    C -->|Verified receipt or review| U
+    U -->|Manual handoff| M
+```
 
-## Fee and sequence decision
+## Who can do what
 
-Recommend A for the pilot. The first consenting buyer supplies sequence and pays fees, with spending and possible network fee displayed separately. Recheck sequence immediately before distribution and submission. Reserve that source across active invoices. Outside transactions can still consume its sequence. Never switch the source after freeze. B would add a coordinator signature, online signing key, fee budget and serialization bottleneck. Reconsider it if observed source conflicts warrant operating that key. C wraps the signed body and shifts fees only. It does not create trustlines, pay reserves or isolate sequence conflicts. Track both hashes for external wrappers. No sponsor or contract required for core settlement.
+| Boundary | Authority | What still needs trust |
+| --- | --- | --- |
+| Merchant | Proves control of the receiving account, sets one price, terms and booking reference. Records delivery. | A wallet proof cannot validate a business name, stock or a promised refund. |
+| Leader | A bearer link permits split management and individual invitations. A leader who pays needs a separate share. | A leaked link can expose control. Use a trusted channel. |
+| Buyer | Proves control of one eligible account per share. Reviews the full transaction and signs separately. | Names are labels. A forwarded open invite can go to its first eligible claimant. Restrict it to a known public key when needed. |
+| Coordinator | Holds order state and collects signed copies. Can delay or withhold submission. | Protect links, sessions, signed envelopes and storage. A compromised web client can mislead a signer. Check the wallet prompt independently. |
+| Stellar | Enforces source authorization, sequence, time bounds and all operations in the transaction. | Balances and liquidity can change before execution. Public ledger data reveals accounts and amounts. |
 
-## Domain and boundaries
+## From identity to settlement
 
-| Persisted record | Required properties |
-|---|---|
-| Merchant and invoice | Verified owner, destination, display name, reference unique per merchant, description, testnet asset, positive int64 total, seat hold, expiry, state, revision |
-| Slot and quote | Invoice, slot, hashed one-time invite, unique wallet per invoice, accepted units, send asset, estimated input, cap, path, observed ledger, quote times |
-| Attempt | Invoice and version unique, frozen unsigned XDR, network and unique hash, source, sequence, fee bid, bounds, first ledger, expected signers, ordered operations, status |
-| Authorization | Attempt and signer unique, encrypted verified signature and verification time |
-| Settlement and audit | One receipt per invoice, inner and possible outer hashes, ledger, operation credits, actual inputs and fee, reconciliation result, append-only actor events, one fulfillment key |
+1. [Identity checks](../service/identity.mjs) and [gateway](../service/gateway.mjs) scope access. A wallet message proves account control for the challenge. It does not pay. [Invitation UI](../app/invites.tsx) handles separate links.
+2. [Order rules](../app/core.ts) and [provider](../service/stellar.mjs) check eligibility and exact shares. The pilot supports 2–5 distinct payers. Quote freshness is 60 seconds. A quote reserves no liquidity. Start signing with at least 90 seconds remaining. Signing lasts up to five minutes, bounded by expiry.
+3. The first payer accepts the fee and supplies the transaction sequence. Each share has its own operation source. A direct payment delivers USDC. A strict-receive payment fixes the USDC output and caps the XLM input via `sendMax`. The conversion uses an empty intermediate path. Allow only test USDC issued by `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
+4. [Client consent](../app/consent.ts) and [signature verification](../prototype/signatures.mjs) constrain approval to the reviewed body. XDR is the serialized transaction. Signers receive the same body. Their signed envelopes can differ. A changed amount or destination requires new approval. There is no Soroban deployment or contract administrator.
+5. [Storage](../service/store.mjs) protects against competing revisions. A durable pending claim precedes network submission. [Reconciliation](../service/stellar.mjs) checks the original hash, ledger result and payment details. A fee can apply to an included failure. A receipt confirms settlement, while delivery is a separate merchant action.
 
-Proposed authenticated routes use decimal strings and opaque IDs. POST /checkouts with idempotency key creates an invoice and scoped invites. POST /slots/claim binds one wallet using a fresh signed challenge. PUT /slots/terms requires current revision. POST /freeze is a coordinator action. GET /attempt returns the authorized review and unsigned body. POST /signatures accepts one signed copy for the current hash. GET /status exposes progress only. POST /cancel requests a stop. GET /receipt serves verified public payment facts. Clients cannot submit status, edit the frozen body or trigger fulfillment. Use role checks, no public database writes, private worker credentials and redacted logging.
+## When the answer is uncertain
 
-## Preflight
+- **Before signing** • Requote or fix the blocked account. An expired quote may prevent starting.
+- **Already signed** • Stopping collection cannot recall exported signatures. An envelope with enough valid signatures may still settle within its validity window.
+- **Submission timeout** • Keep the original reference. Block delivery and replacement payment. Reconcile by hash. An absent lookup alone proves nothing. After expiry, sufficiently fresh evidence of an unused source sequence can clear an unresolved attempt. An advanced sequence without a matching result can require investigation.
+- **Ledger failure** • Verify the failed result. None of that transaction's transfers settle. Fees and sequence may still change. Resolve the original attempt before retrying.
 
-1. Check 2–5 distinct plain accounts, no participant or merchant as issuer, no memo-required accounts. Verify master-only threshold policy. Sum positive shares exactly in 10⁻⁷ units. Require a clean merchant account and no overlapping maker offers by participants.
-2. Read reserve per ledger. Native spendable equals balance less selling liabilities, fee budget and (2 + subentries + sponsoring − sponsored) times base reserve. For credits check authorized trustline and balance less selling liabilities. Merchant headroom equals limit less balance and buying liabilities. Check against the whole order.
-3. Allow only XLM and the selected issued test asset. Pin testnet, code and issuer. Prefer test USDC when a fresh route exists. Use CREWUSD for controlled seeded demonstrations in a separate session. No automatic fallback. Limit to empty intermediate paths. Fetch a strict-receive estimate, show input and ceiling, then collect explicit approval. Aggregate order-book depth in operation order. Limit the first public pilot to one routed share if joint quoting is incomplete.
-4. Freeze once with expiry at the earliest of invoice, quote and five-minute limits. Show full terms and identity independently of returned XDR. Bind the hash uniquely to the booking, no memo in this version. Revalidate every signature, account and price. A stale or ambiguous attempt enters reconciliation. See [state transitions](TRANSACTION-LIFECYCLE.md).
-5. Verify ledger inclusion, network, inner hash, sequence, operation count, sources, destinations, issuer, actual inputs and exact outputs. Record gross credits and check effects. Never use a wallet callback or balance delta alone. Publish fulfillment once after verified success. Recheck inventory separately.
+## Two runtimes
 
-## References
+The filmed run uses Next.js, Node 24, a local SQLite store and the [supervisor](../scripts/pilot.mjs) with background checks. Keep one trusted process and persistent writable storage. Protect the database and key together. Restarting can require new wallet proofs. The [private Worker](HOSTED.md) uses D1, a versioned snapshot with a 1.75 MB guard, isolate-local rate limits and request-driven reconciliation. Revisit the order for updates. The runtimes have separate data.
 
-[Operations and transactions](https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions) · [signatures](https://developers.stellar.org/docs/learn/fundamentals/transactions/signatures-multisig) · [payment operations](https://developers.stellar.org/docs/learn/fundamentals/transactions/list-of-operations) · [paths](https://developers.stellar.org/docs/data/apis/horizon/api-reference/list-strict-receive-payment-paths) · [fees](https://developers.stellar.org/docs/learn/fundamentals/fees-resource-limits-metering) · [fee bumps](https://developers.stellar.org/docs/build/guides/transactions/fee-bump-transactions) · [error handling](https://developers.stellar.org/docs/data/apis/horizon/api-reference/errors/error-handling).
+See [proof and acceptance gates](PROOF.md), [deployment](DEPLOYMENT.md) and [device checks](DEVICES.md). Earlier [protocol notes](TRANSACTION-LIFECYCLE.md) describe design experiments. This page describes the pilot.

@@ -1,5 +1,7 @@
 # What CrewCheckout must prove
 
+> Historical research · The filmed pilot uses test USDC. Only the controlled failure shown in the film uses CREWUSD. See [current evidence](PROOF.md).
+
 **Competitive review · 21 December 2026**
 
 The closest comparison is **OneTab**. Its public Solana prototype already combines several independent signers, one merchant transaction, direct wallet transfers and no pooled funds. **StellarSplit** already has alternate-token payment code. **Plug** already sells group tickets with individual payment links. Each of these facts rules out a broad novelty claim.
