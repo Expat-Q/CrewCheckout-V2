@@ -1,0 +1,140 @@
+import { createStore } from '../service/store.mjs'
+import { createGateway } from '../service/gateway.mjs'
+import * as stellar from '../service/stellar.mjs'
+import {
+  sql,
+  now,
+  checkKey,
+  readOrders,
+  snapshot,
+  credentials,
+} from './storage.mjs'
+
+export async function transact(env, data, origin, cookie) {
+  const db = env.DB
+  await checkKey(env)
+  const auth = await credentials(db, cookie, data.proof)
+  for (let pass = 0; ; pass++) {
+    const state = snapshot(await readOrders(db, data))
+    const sessions = new Map(auth.sessions),
+      pending = new Map(auth.pending)
+    let submitted = false,
+      failure
+    const provider = {
+      ...stellar,
+      async submit(envelope) {
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        submitted = true
+        return stellar.submit(envelope)
+      },
+      async reconcile(o) {
+        // Save the poll lease before asking Horizon for a result.
+        if (failure) throw failure
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        return stellar.reconcile(o)
+      },
+    }
+    const store = createStore(provider, {
+      key: env.CREW_ORDER_KEY,
+      data: state.data,
+    })
+    const run = createGateway(store, Date.now, sessions, pending)
+    let result, error
+    try {
+      result = await run(data, origin, cookie)
+    } catch (e) {
+      error = e
+    }
+    try {
+      if (failure) throw failure
+      await state.flush(db)
+    } catch (e) {
+      if (
+        e.conflict &&
+        !submitted &&
+        pass < 2 &&
+        ['issue', 'join', 'get', 'history', 'sign'].includes(data.action)
+      )
+        continue
+      throw e
+    }
+    if (error) throw error
+    await auth.save(sessions, pending)
+    return result
+  }
+}
+
+export async function sweep(env, deadline = Infinity) {
+  const db = env.DB
+  await checkKey(env)
+  await sql(db, 'DELETE FROM crew_auth WHERE expiry<=?', Date.now()).run()
+  await sql(
+    db,
+    'DELETE FROM crew_budget WHERE minute<?',
+    Math.floor(now() / 60),
+  ).run()
+  const rows = (
+    await sql(
+      db,
+      'SELECT version,payload FROM crew_order WHERE due<=? ORDER BY due LIMIT 12',
+      now(),
+    ).all()
+  ).results
+  let errors = 0,
+    examined = 0
+  for (const row of rows) {
+    // Leave unstarted orders due for the next invocation.
+    if (Date.now() >= deadline) break
+    examined++
+    const state = snapshot([row])
+    let failure
+    const provider = {
+      ...stellar,
+      async reconcile(o) {
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        return stellar.reconcile(o)
+      },
+    }
+    try {
+      const store = createStore(provider, {
+        key: env.CREW_ORDER_KEY,
+        data: state.data,
+      })
+      const report = await store.sweep()
+      if (failure) throw failure
+      errors += report.errors
+      await state.flush(db)
+    } catch (e) {
+      if (!e.conflict) errors++
+    }
+  }
+  await sql(
+    db,
+    'UPDATE crew_meta SET swept=?,errors=? WHERE id=1',
+    now(),
+    errors,
+  ).run()
+  const { stale } = await sql(
+    db,
+    'SELECT count(*) stale FROM crew_order WHERE stale<=?',
+    now(),
+  ).first()
+  if (stale || errors)
+    console.error('Settlement requires review', { errors, stale })
+  return { examined, errors, stale }
+}

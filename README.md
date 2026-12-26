@@ -1,5 +1,7 @@
 # CrewCheckout
 
+[Deploy privately on Vercel with Neon](docs/VERCEL.md)
+
 [Latest Worker and wallet review](docs/WORKER-REVIEW.md) · [First-visit exercise](judge/First-Visit.html)
 
 **Sell a pair of tickets as one booking. Let each buyer pay their own share from a different wallet, without anyone fronting the full price.**
@@ -54,7 +56,7 @@ flowchart TD
   M[Merchant] -->|Terms and receiving proof| C[Checkout service]
   L[Group leader] -->|Shares and invitations| C
   B[Buyer wallets] <-->|Review and sign| C
-  C <-->|Order and pending claim| D[SQLite or D1]
+  C <-->|Order and pending claim| D[PostgreSQL, SQLite or D1]
   C -->|One signed transaction| S[Stellar testnet]
   S -->|Horizon receipt and operations| C
   C -->|Verified payment| M

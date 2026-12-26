@@ -1,6 +1,7 @@
 export default {
   devIndicators: false,
-  serverExternalPackages: ['@stellar/stellar-sdk'],
+  outputFileTracingIncludes: { '/api/*': ['./postgres/schema.sql'] },
+  serverExternalPackages: ['@stellar/stellar-sdk', 'pg'],
   async headers() {
     return [
       {

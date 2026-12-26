@@ -73,7 +73,7 @@ await build({
                 'file,',
               )
               .replace(
-                /  if \(file !== ':memory:'\)[\s\S]*?const db =/,
+                /  if \(file !== ':memory:' && !file\?\.data\)[\s\S]*?const db =/,
                 '  const db =',
               )
           return { contents: s }

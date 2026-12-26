@@ -1,0 +1,65 @@
+import { database } from './database.mjs'
+import { budget, checkKey, now, sql } from '../edge/storage.mjs'
+import { transact, sweep } from '../edge/coordinator.mjs'
+import { limits } from '../service/gateway.mjs'
+
+// Reuse the connection pool across requests to a warm function.
+const shared = Symbol.for('crew.postgres.pool')
+export function environment() {
+  const { DATABASE_URL, CREW_ORDER_KEY, CREW_VISIT_SWEEP, VERCEL } = process.env
+  if (!DATABASE_URL && !VERCEL) return null
+  if (!DATABASE_URL || !/^[a-f0-9]{64}$/.test(CREW_ORDER_KEY ?? ''))
+    throw Error('Checkout storage not configured')
+  const previous = globalThis[shared]
+  if (previous?.endpoint !== DATABASE_URL) {
+    globalThis[shared] = { endpoint: DATABASE_URL, db: database(DATABASE_URL) }
+    previous?.db.close().catch(() => {})
+  }
+  return {
+    DB: globalThis[shared].db,
+    CREW_ORDER_KEY,
+    visit: (CREW_VISIT_SWEEP ?? (VERCEL ? '1' : '0')) === '1',
+  }
+}
+
+export async function checkout(env, data, origin, cookie) {
+  if (!(await budget(env.DB, data.action, limits[data.action])))
+    throw Object.assign(Error('Rate limit'), {
+      publicMessage: 'Too many requests. Try again in a minute.',
+      httpStatus: 429,
+    })
+  return transact(env, data, origin, cookie)
+}
+
+// Reserve time for a final in-flight Horizon lookup and durable write.
+export function recover(env) {
+  return sweep(env, Date.now() + 20000)
+}
+
+export async function visitSweep(env) {
+  // Coordinate concurrent visits across serverless instances.
+  if (env.visit && (await budget(env.DB, 'visit', 1))) await recover(env)
+}
+
+export async function health(env) {
+  const initialized = await checkKey(env)
+  await visitSweep(env)
+  const { swept, errors } = await env.DB.prepare(
+    'SELECT swept,errors FROM crew_meta WHERE id=1',
+  ).first()
+  const { stale } = await sql(
+    env.DB,
+    'SELECT count(*) stale FROM crew_order WHERE stale<=?',
+    now(),
+  ).first()
+  return {
+    ready: !!swept && now() - swept <= 180 && !errors && !stale,
+    storage: 'PostgreSQL',
+    network: 'Stellar testnet',
+    initialized,
+    lastSweep: swept,
+    recoveryMode: env.visit ? 'visit-assisted' : 'scheduled',
+    errors,
+    stale,
+  }
+}

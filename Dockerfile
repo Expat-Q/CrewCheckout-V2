@@ -5,6 +5,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json next.config.mjs ./
 COPY app/ app/
+COPY edge/ edge/
+COPY postgres/ postgres/
+COPY proxy.ts ./
 COPY service/ service/
 COPY prototype/signatures.mjs prototype/
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund && rm -rf .next/cache
@@ -15,6 +18,8 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 CREW_BIND=0.0.0.0
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/service ./service
+COPY --from=build /app/edge ./edge
+COPY --from=build /app/postgres ./postgres
 COPY --from=build /app/prototype ./prototype
 COPY package.json next.config.mjs ./
 COPY scripts/pilot.mjs scripts/reconcile.mjs scripts/snapshot.mjs scripts/

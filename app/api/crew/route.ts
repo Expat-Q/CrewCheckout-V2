@@ -1,8 +1,15 @@
+import { after } from 'next/server.js'
+import {
+  environment,
+  visitSweep,
+  checkout,
+} from '../../../postgres/runtime.mjs'
 import { pilotLimits } from '../../../service/pilot-limits.mjs'
 import { createStore } from '../../../service/store.mjs'
 import * as stellar from '../../../service/stellar.mjs'
 
 import { createGateway, limits } from '../../../service/gateway.mjs'
+export const maxDuration = 120
 export const runtime = 'nodejs'
 let gateway: ReturnType<typeof createGateway> | undefined
 function respond(body: unknown, status = 200) {
@@ -67,8 +74,31 @@ export async function POST(req: Request) {
     return response
   }
   try {
-    gateway ??= createGateway(createStore(stellar))
-    const result = await gateway(data, origin, req.headers.get('cookie') || '')
+    const env = environment()
+    const cookie = req.headers.get('cookie') || ''
+    let result
+    if (env) {
+      result = await checkout(env, data, origin, cookie)
+      if (env.visit) {
+        const processDue = async () => {
+          try {
+            await visitSweep(env)
+          } catch {
+            console.error('Checkout recovery unavailable')
+          }
+        }
+        try {
+          after(processDue)
+        } catch {
+          // Direct invocations outside Next.js have no response lifecycle.
+          await processDue()
+        }
+      }
+    } else {
+      gateway ??= createGateway(createStore(stellar))
+      result = await gateway(data, origin, cookie)
+    }
+    if (!result) throw Error('Missing checkout response')
     const reply = respond(result.body)
     if ('cookie' in result && typeof result.cookie === 'string')
       reply.headers.set('Set-Cookie', result.cookie)

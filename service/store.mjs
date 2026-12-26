@@ -9,6 +9,7 @@ import {
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync as SnapshotDatabase } from '../edge/database.mjs'
 import { StrKey } from '@stellar/stellar-sdk'
 import { units, combine, verifyReply } from '../prototype/signatures.mjs'
 
@@ -61,6 +62,7 @@ const canonical = (s) =>
   label(s, 64, 'order reference').normalize('NFKC').trim().toLowerCase()
 const leaderKey = (admin, attempt) => invite(admin, 'leader-' + attempt)
 function installationKey(file, hasOrders) {
+  if (file?.data) return Buffer.from(file.key, 'hex')
   if (file === ':memory:') return randomBytes(32)
   const path = file + '.order-key'
   if (!hasOrders) {
@@ -160,9 +162,9 @@ export function createStore(
   file = join(process.cwd(), 'local', 'crew.sqlite'),
   now = () => Math.floor(Date.now() / 1000),
 ) {
-  if (file !== ':memory:')
+  if (file !== ':memory:' && !file?.data)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const db = new DatabaseSync(file)
+  const db = file?.data ? new SnapshotDatabase(file) : new DatabaseSync(file)
   db.exec(`
     PRAGMA busy_timeout=5000;
     PRAGMA journal_mode=WAL;

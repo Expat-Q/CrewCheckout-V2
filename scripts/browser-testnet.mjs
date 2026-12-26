@@ -90,7 +90,16 @@ async function live() {
   const url = 'http://127.0.0.1:' + port
   const pages = []
   async function open(w, k) {
-    const p = await browser.newPage({ viewport: { width: w, height: 920 } })
+    const p = await browser.newPage({
+      httpCredentials: process.env.CREW_PILOT_PASSWORD
+        ? {
+            username: 'crew',
+            password: process.env.CREW_PILOT_PASSWORD,
+            origin: url,
+          }
+        : undefined,
+      viewport: { width: w, height: 920 },
+    })
     pages.push(p)
     p.setDefaultTimeout(37000)
     p.on('pageerror', (e) => console.log(e.message))

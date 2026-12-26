@@ -1,14 +1,22 @@
+import { environment, health } from '../../../postgres/runtime.mjs'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 
+export const maxDuration = 120
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-// Only the supervised deployment has a readiness signal. Do not query a
-// payment provider on every health check or expose operational details.
-export function GET() {
+export async function GET() {
   let ready = false
   try {
+    const env = environment()
+    if (env) {
+      const status = await health(env)
+      return Response.json(status, {
+        status: status.ready ? 200 : 503,
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    }
     const root = join(process.cwd(), 'local')
     const pid = process.env.CREW_PILOT_PID
     if (pid && /^\d+$/.test(pid)) {
@@ -20,7 +28,7 @@ export function GET() {
         statSync(join(root, 'crew.sqlite.order-key')).size === 32
     }
   } catch {
-    // Missing volume or heartbeat.
+    // Storage or heartbeat unavailable.
   }
   return Response.json(
     { ready },

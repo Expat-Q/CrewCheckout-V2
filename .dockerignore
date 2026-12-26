@@ -19,3 +19,10 @@
 **/local/
 **/*.sqlite*
 **/*.key
+
+!edge/
+!edge/*.mjs
+!postgres/
+!postgres/*.mjs
+!postgres/schema.sql
+!proxy.ts

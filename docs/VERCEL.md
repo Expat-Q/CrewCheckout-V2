@@ -1,0 +1,38 @@
+# Deploy CrewCheckout privately on Vercel
+
+The Next.js app runs on Node 24 with PostgreSQL. The existing Cloudflare Worker uses its own D1 database. Keep both URLs separate. Finish existing orders on the site that issued them. This deployment starts fresh and does not import Cloudflare data, sessions or links.
+
+## Import and configure
+
+1. Import Expat-Q/CrewCheckout from main. If Vercel detects multiple projects, select **Import single project** beside **app (Next.js)**. Set the root to `./`, Node to 24.x and keep the default Next.js build and output settings. The wallet directory contains tests.
+2. Create a dedicated empty Neon PostgreSQL database. Use a password-authenticated pooled connection string from Neon or connect the [Vercel integration](https://neon.com/docs/guides/vercel-managed-integration). The role needs permission to create tables, functions and triggers. Check that DATABASE_URL includes the database password. This adapter does not request OIDC tokens. Use a separate database and secrets for previews or leave them unconfigured.
+3. Configure these server variables in Production. Leave Vercel system variables enabled. If you created the project before connecting Neon, redeploy after setting the variables.
+
+| Variable | Value |
+| --- | --- |
+| DATABASE_URL | Neon pooled URL including its TLS settings. Keep it private. |
+| CREW_ORDER_KEY | 64 lowercase hexadecimal characters. Back this up before first use and keep it stable across deployments. The database checks its fingerprint. |
+| CREW_PILOT_PASSWORD | A separate random password, 20–128 printable ASCII characters without spaces. Testers sign in as **crew**. |
+| CRON_SECRET | A third random secret for Vercel's daily request to /api/cron. |
+| CREW_VISIT_SWEEP | Set to 1 for recovery during visits. Defaults to 1 on Vercel. |
+
+Run this locally three times, once for each independent secret, and save the outputs in your password manager. Never use a wallet secret or a NEXT_PUBLIC_ prefix.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+## Verify before sharing
+
+1. Visit /api/health on the new deployment. The first authenticated check installs [the schema](../postgres/schema.sql) automatically. Expect ready=true, storage=PostgreSQL and errors=0. initialized=false is normal before the first order. If a check fails, confirm the connection, role and original key. Do not reseed a live database.
+2. In a fresh browser profile, check that the site prompts for the pilot login. The shared password controls entry. Each merchant and payer still verifies a separate wallet. Use trusted testers only. Never embed the password in an invite URL.
+3. Create a small Testnet order. Open My orders in a second profile with the same seller wallet. Verify that the order survived. Share the leader link, assign individual invites and sign with separate Testnet wallets. Match the receipt hash and exact merchant balance change before recording delivery.
+4. Verify /api/cron rejects unauthenticated requests. [Vercel sends the configured bearer secret](https://vercel.com/docs/cron-jobs/manage-cron-jobs) on the daily production run. Check function logs for a successful run.
+
+Open order views check outstanding payments. Successful checkout requests and health checks trigger additional maintenance at most once per UTC minute. The daily schedule is a backup. With no visits, recovery and expiry cleanup can be delayed. A sweep processes up to 12 due orders. Reopen a pending order to check it before attempting any further payment.
+
+## Local checks
+
+Use Node 24. Run npm ci, npm test, npm run build and npm run test:edge. To test PostgreSQL concurrency, set CREW_TEST_DATABASE_URL to a disposable empty loopback PostgreSQL database and run node scripts/check-postgres.mjs. The script writes test rows and binds a random key. Discard that database after testing.
+
+For browser testing, start the production build with the five settings above using a different empty local database. Set CHROME_PATH and the same CREW_PILOT_PASSWORD in the test shell. Run CREW_ORGANIZER=1 node scripts/browser-testnet.mjs 3000 against the trusted local app. This uses disposable SDK signers and Stellar Testnet. Test with actual wallet extensions separately.
