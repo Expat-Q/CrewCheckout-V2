@@ -108,6 +108,7 @@ export function CopyButton({
   const [copied, set] = useState(false)
   return (
     <button
+      type="button"
       className="sub"
       onClick={async () => {
         try {
@@ -142,9 +143,9 @@ export function Pass({
       <div className="poster">
         <Art />
         <span>
-          <Ticket /> Group pass
+          <Ticket /> Order summary
         </span>
-        <h2>{title || 'Your event'}</h2>
+        <h2>{title || 'Your order'}</h2>
       </div>
       <div className="stub">
         <div className="spread">
@@ -157,7 +158,7 @@ export function Pass({
           <div className="meta">
             <span>
               <UsersRound />
-              {shares.length ? shares.length + ' people' : '2–5 people'}
+              {shares.length ? shares.length + ' people' : '1–5 people'}
             </span>
             <span>
               <Clock3 />

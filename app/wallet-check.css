@@ -1,0 +1,62 @@
+.walletReadiness {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  border-radius: 14px;
+  padding: 12px 15px;
+  border: 1px solid #e2ddfc;
+  background: #f8f7ff;
+  color: #4d486b;
+  overflow-wrap: anywhere;
+}
+.walletReadiness strong {
+  display: block;
+  color: #231e40;
+  margin-bottom: 4px;
+}
+.walletReadiness .checkIssue {
+  color: #992832;
+}
+.walletReadiness summary,
+.testSteps a {
+  color: #5039ba;
+  cursor: pointer;
+  font-weight: 600;
+}
+.walletReadiness summary {
+  padding-block: 5px;
+}
+.testSteps {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.testSteps ol {
+  padding-left: 20px;
+  margin: 9px 0;
+}
+.testSteps li + li {
+  margin-top: 9px;
+}
+.testSteps code {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-block: 6px;
+  font-size: 12px;
+}
+.testSteps a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.testSteps button.sub {
+  font-size: 13px;
+  max-width: 100%;
+}
+.walletReadiness .text {
+  font-size: 14px;
+  padding: 6px 0;
+  white-space: normal;
+  text-align: left;
+}

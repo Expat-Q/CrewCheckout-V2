@@ -1,4 +1,8 @@
-# Validation status · 21 December 2026
+# Historical validation · 21 December 2026
+
+[Latest Worker and wallet review](WORKER-REVIEW.md) · [First-visit exercise](../judge/First-Visit.html)
+
+[Current release review and verification steps](RELEASE-REVIEW.md)
 
 | Test | Result | Evidence and boundary |
 |---|---|---|

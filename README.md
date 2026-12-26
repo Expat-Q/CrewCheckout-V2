@@ -1,10 +1,12 @@
 # CrewCheckout
 
+[Latest Worker and wallet review](docs/WORKER-REVIEW.md) · [First-visit exercise](judge/First-Visit.html)
+
 **Sell a pair of tickets as one booking. Let each buyer pay their own share from a different wallet, without anyone fronting the full price.**
 
-[Watch the 2:14 demo](judge/CrewCheckout-Demo.mp4) · [90-second judge guide](JUDGES.md) · [Check both ledger results](docs/PROOF.md) · [Stellar Hacks Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
+[Watch the 81-second walkthrough](judge/CrewCheckout-Demo.mp4) · [90-second judge guide](JUDGES.md) · [Check both ledger results](docs/PROOF.md) · [Stellar Hacks Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
-**No wallet required.** Download the source, unzip it and open [judge/CrewCheckout.html](judge/CrewCheckout.html) locally for the simulation. [Hosted testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) requires owner sign-in. The recorded checkout used the local server with SDK test signers.
+**No wallet required.** Download the source, unzip it and open [judge/CrewCheckout.html](judge/CrewCheckout.html) locally for the simulation. [Hosted testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) requires owner sign-in. The separate ledger evidence comes from SDK test signers.
 
 [![Courtyard Live’s payment screen showing both tickets settled for 10 test USDC](judge/Payment.jpg)](judge/CrewCheckout-Demo.mp4)
 
@@ -16,13 +18,15 @@ Imagine Courtyard Live sells two tickets together for 10 USDC. Ada can pay 4. To
 
 CrewCheckout gives a seller **one settlement decision**. Each buyer approves a specific contribution. The transfers settle together or none of them settle. The network can still charge a fee. This suits wallet-ready groups who can sign together. Independent links make more sense when seats can be sold individually or friends need days to pay.
 
-## One booking, three roles
+## One order, three roles
 
-1. **Merchant** sets the price, terms, expiry and receiving wallet, then shares the leader link privately.
-2. **Group leader** divides the total among two to five people. Each gets a different invite or QR code. The leader can lock a share to a known wallet. A leader who pays also needs a personal invite.
-3. **Buyers** prove control of distinct wallets. Names help people recognize their shares. Each chooses test USDC or a capped XLM conversion. The first payer accepts the network fee. Joining reserves nothing.
-4. **Sign together.** The leader starts a short signing window. Buyers reopen their invitations and sign the same transaction. One signature alone cannot settle the pair.
-5. **Verify, then deliver.** The merchant gets one confirmed total and each payer gets a receipt. On a timeout, delivery stays blocked while the coordinator checks the original hash. Delivery and refunds are manual.
+1. **Seller** creates an order and sends one customer a private checkout link. Keep the seller page for tracking. The order reference follows everyone.
+2. **Customer** chooses **Pay in full** or **Split with friends**. For a split, enter two to five people including yourself if paying. Select your own name under **Are you paying too?** or leave **Only organizing** selected. Create invitations and use **Pay my share** beside your name. Send each friend only their private link or QR. Never forward the organizer URL.
+3. **Invited friends** land on their amount and prove control of a wallet. A name is a label. Restrict a share to a known public address to prevent a forwarded invitation being claimed by someone else.
+4. **Approve payment.** The organizer chooses **Back to checkout**, waits for everyone to join, then starts signing. Use **Sign my share** for the organizer and the original invitation for each friend. A solo payer continues to review their single payment. Joining reserves no funds.
+5. **Seller** waits for verified settlement, delivers the order and records the handoff. A timeout keeps delivery blocked. Refunds are manual.
+
+**Review build · 26 December 2026.** Open [the practice checkout](judge/CrewCheckout.html) and choose **Walk through a sale**. The demo simulates all actions on one device. The film follows the guided practice flow and ends with separate Testnet records. [Six browser checkouts](docs/RELEASE-REVIEW.md) settled on Stellar Testnet, including one to five payers and an organizer who also paid. They used SDK test signers. Installed wallets and independent devices still require a private trial. The [private pilot](docs/HOSTED.md) serves build `18499ce352b1818a` with D1. Test installed wallets on separate trusted devices.
 
 ## Why Stellar matters
 

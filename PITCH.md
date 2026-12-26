@@ -37,8 +37,8 @@ Attach the captioned MP4 to post 1. Use the thumbnail description below wherever
 1. Two friends want a pair of tickets. One holds USDC, the other XLM. Who fronts the money? I built CrewCheckout so they can pay separately while the seller gets one complete payment. Here’s the Stellar testnet demo.
 2. The seller sets one price. The group leader sends a private link to each buyer. Ada pays 4 test USDC. Tobi caps his spend at 4 XLM. He spends 2.8825897 XLM to deliver the other 6 test USDC. The seller gets all 10.
 3. Each wallet signs the same Stellar transaction. A strict-receive payment fixes the output and caps the XLM input. See both operations here https://horizon-testnet.stellar.org/transactions/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4/operations
-4. I also tested a cap breach with a separate test asset. All three transfers rolled back. The network fee still applied. The demo uses SDK signers. Next up is testing installed wallets on separate devices. https://github.com/Expat-Q/CrewCheckout
+4. I also tested a cap breach with a separate test asset. All three transfers rolled back. The network fee still applied. The ledger tests used SDK signers. Next up is testing installed wallets on separate devices. https://github.com/Expat-Q/CrewCheckout
 
-**Thumbnail description** • CrewCheckout’s landing page shows a pair of tickets above a purple valley with hot air balloons. The caption asks which friend fronts the money.
+**Thumbnail description** • CrewCheckout’s landing page shows a purple valley with hot air balloons. The caption asks which friend fronts the money.
 
-**Video description** • A merchant creates a group order. Two buyers sign for different shares. The merchant receives 10 test USDC. A separate CREWUSD transaction fails and credits zero. The film has open captions and no audio.
+**Video description** • A practice checkout follows two buyers from invitation to receipt. Separate archived evidence shows a 10 test USDC settlement. A separate CREWUSD transaction fails and credits zero. The film has open captions and no audio.

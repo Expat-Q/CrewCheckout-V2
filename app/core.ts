@@ -128,7 +128,35 @@ export async function call(action: string, payload: object) {
   if (result.serverTime) result.receivedAt = performance.now()
   return result
 }
-export async function wallet(request = false) {
+// Never retry a signature automatically. Ignore late responses after timeout.
+export async function walletPrompt<T>(
+  task: Promise<T>,
+  seconds = 90,
+): Promise<T> {
+  let timeout = 0
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timeout = window.setTimeout(
+          () =>
+            reject(
+              Error(
+                'Wallet timed out. Close any old prompt, reconnect and review before retrying.',
+              ),
+            ),
+          seconds * 1000,
+        )
+      }),
+    ])
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+export function wallet(request = false) {
+  return walletPrompt(readWallet(request), request ? 60 : 12)
+}
+async function readWallet(request: boolean) {
   const api = await import('@stellar/varial-sdk')
   if (!(await api.isConnected()).isConnected)
     throw Error(
@@ -157,7 +185,8 @@ export async function approve(v: View, expected: string) {
     throw Error('Transaction differs from the reviewed checkout. Do not sign.')
   }
   if (!(tx instanceof sdk.Transaction)) throw Error('Unexpected envelope type')
-  const hash = Array.from(tx.hash(), (n) =>
+  const reviewedHash = tx.hash()
+  const hash = Array.from(reviewedHash, (n) =>
     n.toString(16).padStart(2, '0'),
   ).join('')
   const now = v.serverTime
@@ -167,7 +196,7 @@ export async function approve(v: View, expected: string) {
       )
     : Math.floor(Date.now() / 1000)
   if (
-    v.shares.length < 2 ||
+    v.shares.length < 1 ||
     v.shares.length > 5 ||
     new Set(v.shares.map((s) => s.address)).size !== v.shares.length ||
     v.shares.some((s) => s.address === v.merchant) ||
@@ -211,10 +240,20 @@ export async function approve(v: View, expected: string) {
     } else reject()
   })
   await checkConsent(v, address)
-  const signed = await api.signTransaction(v.unsigned, {
-    networkPassphrase: net,
-    address,
-  })
+  const signed = await walletPrompt(
+    api.signTransaction(v.unsigned, { networkPassphrase: net, address }),
+    Math.min(90, (v.maxTime ?? now) - now),
+  )
+  const returned =
+    signed.signedTxXdr &&
+    sdk.TransactionBuilder.fromXDR(signed.signedTxXdr, net)
+  if (
+    returned &&
+    (!(returned instanceof sdk.Transaction) ||
+      returned.hash().some((byte, i) => byte !== reviewedHash[i]) ||
+      returned.signatures.length !== 1)
+  )
+    reject()
   if (
     signed.error ||
     !signed.signedTxXdr ||

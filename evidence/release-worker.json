@@ -1,0 +1,25 @@
+{
+  "network": "Test SDF Network ; September 2015",
+  "kind": "SDK signers in independent Chromium sessions",
+  "reference": "CS-1798272096416",
+  "setup": "5637f61a61a9d3abb15d51ffba441e18f5facc7f0e6f4358a6db5691d4f68c90",
+  "hash": "9e0b3764468018c8326b8285d02be9425ce7d3481af136081111a9f45f2e3582",
+  "ledger": 6449694,
+  "createdAt": "2026-12-26T08:02:10Z",
+  "merchant": "GA5NVDDRVOIW53OPULPLCWK3NG7VHGS3CUR6JSH2MRKU7QVSQETPPRH2",
+  "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "usdcBefore": "0.0000000",
+  "usdcAfter": "10.0000000",
+  "feeStroops": "200",
+  "firstShareUSDC": "4",
+  "otherSharesUSDC": [
+    "6.0000000"
+  ],
+  "secondSpentXLM": "3.5194304",
+  "limitXLM": "4",
+  "receipts": 2,
+  "deliveryRecorded": true,
+  "build": "3a6b7f79edcb5cfb",
+  "runtime": "local Miniflare, emulated D1 and public Horizon through Node",
+  "scenario": "paying organizer"
+}

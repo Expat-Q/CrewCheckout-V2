@@ -27,7 +27,7 @@ import { Dialog, Avatar } from './ui'
 import { Art } from './art'
 import { Invitation, LeaderShare } from './invites'
 import { Payment, fee, type Selection } from './group-payment'
-import { Allocation } from './group-allocation'
+import { Allocation, useOwnShare, OwnShareChoice } from './group-allocation'
 import './group.css'
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -100,16 +100,20 @@ function GroupSteps({ view }: { view: View }) {
     view.status === 'open' &&
     view.shares.length > 0 &&
     view.shares.every(joined)
-  const step = paid
-    ? 3
-    : view.status === 'pending'
-      ? 2
-      : view.status === 'signing' || ready
-        ? 1
-        : 0
+  const step =
+    view.status === 'allocating'
+      ? 0
+      : 1 +
+        (paid
+          ? 3
+          : view.status === 'pending'
+            ? 2
+            : view.status === 'signing' || ready
+              ? 1
+              : 0)
   return (
     <ol aria-label="Checkout progress" className="checkoutSteps">
-      {['Join', 'Sign', 'Settle'].map((name, i) => (
+      {['Order', 'Join', 'Sign', 'Paid'].map((name, i) => (
         <li
           key={name}
           className={i < step ? 'complete' : ''}
@@ -133,12 +137,16 @@ function GroupSteps({ view }: { view: View }) {
 
 export default function Room({
   draft,
+  openShare,
+  fromSplit,
   onRole,
   route,
   back,
   addr,
   connect,
 }: {
+  openShare: (path: string) => void
+  fromSplit: boolean
   onRole?: (me: number) => void
   draft?: View
   route: string
@@ -147,10 +155,56 @@ export default function Room({
   connect: () => Promise<string | undefined>
   offline?: boolean
 }) {
-  const [v, set] = useState<View | undefined>(draft)
+  const demoKey =
+    draft && /^#(demo\/[2-5]|buyer)$/.test(route)
+      ? 'crew:practice:v3:' + route
+      : ''
+  const [v, set] = useState<View | undefined>(() => {
+    if (demoKey)
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(demoKey) || 'null')
+        if (
+          saved?.id === 'demo' &&
+          saved.expires > now() &&
+          Array.isArray(saved.shares) &&
+          saved.shares.length <= 5
+        )
+          return saved
+      } catch {}
+    return draft
+  })
+  useEffect(() => {
+    if (demoKey && v)
+      try {
+        sessionStorage.setItem(demoKey, JSON.stringify(v))
+      } catch {}
+    if (!draft || v?.status !== 'pending') return
+    const timer = setTimeout(
+      () =>
+        set({
+          ...v,
+          status: 'settled',
+          me: -1,
+          confirmedAt: now(),
+          fee: String(v.shares.length * 100),
+          shares: v.shares.map((s) => ({
+            ...s,
+            spent:
+              s.asset === 'USDC'
+                ? s.amount
+                : decimal((units(s.amount) + 1n) / 2n),
+          })),
+        }),
+      950,
+    )
+    return () => clearTimeout(timer)
+  }, [v, demoKey, draft])
+  const [verifiedPayer, identify] = useState('')
+
   useLayoutEffect(() => {
     if (v) onRole?.(v.me)
   }, [v?.me, onRole])
+  const [splitting, split] = useState(false)
   const [editing, edit] = useState<number>()
   const [activity, track] = useState<Record<string, string>>({})
   const [time, tick] = useState(now)
@@ -188,6 +242,8 @@ export default function Room({
   }, [error, busy])
   const previous = useRef('')
   const demo = !!draft
+  const guided = demo && route === '#demo/2'
+  const [own, setOwn] = useOwnShare(v, demo)
   const activeTimer =
     !!v &&
     ['allocating', 'open', 'signing'].includes(v.status) &&
@@ -443,6 +499,12 @@ export default function Room({
   const ready = open && shares.length > 0 && count === shares.length
   const modifying = leader && open && editing !== undefined
   const signed = shares.filter((s) => s.signed).length
+  const solo = shares.length === 1
+  const nextBuyer = shares.findIndex((s) => (signing ? !s.signed : !joined(s)))
+  function pay(i: number) {
+    if (demo) switchView(i)
+    else if (view.invites?.[i]) openShare('#pay/' + id + '/' + view.invites[i])
+  }
   const restart =
     admin &&
     !pending &&
@@ -489,7 +551,7 @@ export default function Room({
       track({})
       practice({
         ...view,
-        me: -2,
+        me: fields.shares.length === 1 ? 0 : -2,
         status: 'open',
         shares: fields.shares,
         revision: (view.revision || 0) + 1,
@@ -498,6 +560,7 @@ export default function Room({
     if (action === 'start' && ready && remaining >= 90)
       practice({
         ...view,
+        me: solo || guided ? 0 : -2,
         status: 'signing',
         maxTime: Math.min(view.expires, time + 300),
       })
@@ -537,7 +600,12 @@ export default function Room({
           : 'open'
       practice({
         ...view,
-        me: state === 'pending' ? -1 : -2,
+        me:
+          state === 'pending'
+            ? -1
+            : guided && signing
+              ? list.findIndex((s) => !s.signed)
+              : -2,
         shares: list,
         status: state,
         maxTime:
@@ -657,6 +725,13 @@ export default function Room({
         data = await authorized(action, { ...key, ...terms }, account)
       } else return
       accept(data)
+      if (
+        data.me === -2 &&
+        data.shares.length === 1 &&
+        data.invites?.[0] &&
+        (action === 'allocate' || action === 'start')
+      )
+        openShare('#pay/' + id + '/' + data.invites[0])
     } catch (e) {
       if (e instanceof CheckoutError && e.retryAfterMs && polling) pauseFor(e)
       else if (e instanceof CheckoutError && e.status === 410)
@@ -692,18 +767,30 @@ export default function Room({
               ? 'Time up'
               : allocating
                 ? admin
-                  ? 'Invite a group leader'
-                  : 'Set up your group'
+                  ? 'Send your payment link'
+                  : splitting
+                    ? 'Split the total'
+                    : 'How would you like to pay?'
                 : open
-                  ? leader
-                    ? modifying
-                      ? 'Correct the split'
-                      : ready
-                        ? 'Ready for signatures'
-                        : 'Invite your group'
-                    : !mine || joined(mine)
-                      ? 'Waiting for the group'
-                      : 'Your share, ' + mine.name
+                  ? solo
+                    ? leader
+                      ? ready
+                        ? 'Ready to sign'
+                        : 'Pay in full'
+                      : mine
+                        ? joined(mine)
+                          ? 'Wallet verified'
+                          : 'Your payment'
+                        : 'Waiting for payment'
+                    : leader
+                      ? modifying
+                        ? 'Correct the split'
+                        : ready
+                          ? 'Ready for signatures'
+                          : 'Invite your group'
+                      : !mine || joined(mine)
+                        ? 'Waiting for the group'
+                        : 'Your share, ' + mine.name
                   : mine && !mine.signed
                     ? 'Review & sign'
                     : 'Collecting signatures'
@@ -719,6 +806,37 @@ export default function Room({
     ' the ' +
     fee(v) +
     ' XLM network fee.'
+  const receiptIndex =
+    leader && done && addr && verifiedPayer === addr
+      ? shares.findIndex((s) => s.address === addr)
+      : v.me
+  const contribution = shares[receiptIndex]
+  async function recoverReceipt() {
+    wait(true)
+    err('')
+    try {
+      const address = await connect()
+      if (!address) return
+      const result = await authorized(
+        'receipt',
+        {
+          id,
+          token,
+          address,
+          reference: view.reference,
+          attempt: view.attempt,
+        },
+        address,
+      )
+      if (shares[result.index]?.address !== address)
+        throw Error('Refresh this checkout and try again.')
+      identify(address)
+    } catch (e) {
+      err((e as Error).message)
+    } finally {
+      wait(false)
+    }
+  }
   const receipt = () => {
     const body = [
       demo
@@ -727,10 +845,14 @@ export default function Room({
       v.title + ' · ' + v.reference + ' · attempt ' + (v.attempt || 1),
       v.seller + ' · ' + v.merchant,
       'Order received · ' + v.total + ' USDC',
-      mine ? 'Your contribution · ' + mine.amount + ' USDC' : '',
-      mine?.spent ? 'You paid · ' + mine.spent + ' ' + mine.asset : '',
+      contribution
+        ? 'Your contribution · ' + contribution.amount + ' USDC'
+        : '',
+      contribution?.spent
+        ? 'You paid · ' + contribution.spent + ' ' + contribution.asset
+        : '',
       v.fee
-        ? (v.me === 0 ? 'Your fee' : 'Group fee') +
+        ? (receiptIndex === 0 ? 'Your fee' : 'Group fee') +
           ' · ' +
           decimal(BigInt(v.fee)) +
           ' XLM'
@@ -754,27 +876,21 @@ export default function Room({
     setTimeout(() => URL.revokeObjectURL(url), 5000)
   }
   return (
-    <div className="crewSpace">
+    <div className={guided ? 'crewSpace guidedSale' : 'crewSpace'}>
       <div className="spread groupTop">
-        <span className="pill">{demo ? 'Switch roles' : label}</span>
+        <span className="pill">{label}</span>
         {demo ? (
-          <label className="switch">
-            <select
-              aria-label="Viewing as"
-              value={v.me}
-              onChange={(e) => switchView(+e.target.value)}
-            >
-              <option value={-1}>Merchant</option>
-              <option value={-2}>Group leader</option>
-              {!allocating &&
-                !modifying &&
-                shares.map((s, i) => (
-                  <option key={i} value={i}>
-                    {s.name}
-                  </option>
-                ))}
-            </select>
-          </label>
+          <button
+            className="text violet"
+            onClick={() => {
+              edit(undefined)
+              split(false)
+              track({})
+              practice({ ...draft!, expires: now() + 1800 })
+            }}
+          >
+            Restart demo
+          </button>
         ) : admin ? (
           <a href="#history" className="text">
             <ArrowLeft />
@@ -788,7 +904,7 @@ export default function Room({
             <h1 ref={title} tabIndex={-1} aria-live="polite">
               {state}
             </h1>
-            {running && (
+            {running && (!demo || remaining < 90) && (
               <span className="groupTime">
                 <Clock3 />
                 {duration(remaining)}
@@ -798,6 +914,101 @@ export default function Room({
           {!elapsed && (running || done || status === 'pending') && (
             <GroupSteps view={view} />
           )}
+          <div className="handoff">
+            <b>
+              {admin
+                ? 'You’re the seller'
+                : leader
+                  ? guided
+                    ? 'You’re organizing the split'
+                    : 'You’re the customer'
+                  : solo
+                    ? 'Paying in full'
+                    : 'Paying as ' + mine?.name}
+            </b>
+            <p>
+              {done
+                ? admin
+                  ? v.delivered
+                    ? 'Delivery recorded.'
+                    : 'Payment confirmed. You can deliver the order.'
+                  : 'Your seller handles delivery.'
+                : pending
+                  ? 'Wait for confirmation before taking any further action.'
+                  : !running || elapsed
+                    ? 'Check the order status below.'
+                    : admin
+                      ? allocating
+                        ? guided
+                          ? 'Your 10 USDC order is ready. Follow the link to see how two friends pay from separate wallets.'
+                          : 'Your order is ready. Send one link to your customer and keep this page for tracking.'
+                        : 'Follow this order here. Deliver only after payment is confirmed.'
+                      : allocating
+                        ? splitting
+                          ? 'Include yourself if you’re paying. Each friend gets a separate link.'
+                          : guided
+                            ? 'Ada will pay 4 USDC. Tobi will use XLM to cover 6 USDC. Create one private link for each.'
+                            : 'Your seller set the price. Pay yourself or invite friends to cover part of it.'
+                        : leader
+                          ? solo
+                            ? 'Use your own wallet to approve the full amount.'
+                            : signing
+                              ? 'Each buyer signs from their personal checkout.'
+                              : ready
+                                ? 'Everyone has joined. Start signing when they’re online.'
+                                : demo
+                                  ? count
+                                    ? count +
+                                      ' of ' +
+                                      shares.length +
+                                      ' joined. Nobody has paid yet. Open the next private link.'
+                                    : 'Each person gets a different private link. Open the first invitation.'
+                                  : 'Send each friend only their own link. If you are paying, select your name first.'
+                          : signing
+                            ? signed
+                              ? signed +
+                                ' of ' +
+                                shares.length +
+                                ' signed. Check your limit and approve the same payment.'
+                              : 'Check the seller and your share. Payment waits for every signature.'
+                            : mine && joined(mine)
+                              ? solo
+                                ? 'Continue to review your transaction.'
+                                : 'Keep this page open for signing.'
+                              : solo
+                                ? 'Verify your wallet, then review and sign.'
+                                : guided && mine?.name === 'Tobi'
+                                  ? 'Tobi has XLM. His 4 XLM limit protects him if the price changes. Joining moves no funds.'
+                                  : 'This link is for your share only. Verify your wallet now. Return here to sign when everyone has joined.'}
+            </p>
+            {fromSplit && (
+              <button
+                className="text violet"
+                disabled={busy}
+                onClick={() => openShare('')}
+              >
+                {solo && open && mine && joined(mine)
+                  ? 'Continue to signing'
+                  : 'Back to checkout'}{' '}
+                <ArrowRight />
+              </button>
+            )}
+            {demo &&
+              leader &&
+              !solo &&
+              !modifying &&
+              !disabled &&
+              (open || signing) &&
+              nextBuyer >= 0 && (
+                <button
+                  className="primary nextInvite"
+                  onClick={() => pay(nextBuyer)}
+                >
+                  {signing ? 'Next, sign as ' : 'Next, open the invite for '}
+                  {shares[nextBuyer].name} <ArrowRight />
+                </button>
+              )}
+          </div>
           <div className="groupSummary">
             <small>
               {v.title} · {v.reference}
@@ -806,6 +1017,17 @@ export default function Room({
             <div className="price">
               {money(mine?.amount || v.total)} <em>USDC</em>
             </div>
+            {demo &&
+              admin &&
+              done &&
+              shares.map((s, i) => (
+                <p key={i}>
+                  <b>{s.name}</b> · {s.spent} {s.asset}
+                  {s.asset === 'XLM'
+                    ? ' of ' + s.cap + ' XLM max → ' + money(s.amount) + ' USDC'
+                    : ''}
+                </p>
+              ))}
             {mine && (
               <p>
                 {mine.name}’s share of {money(v.total)} USDC
@@ -813,11 +1035,13 @@ export default function Room({
             )}
             <div>
               <b>Recipient · {v.seller}</b>
-              {open && mine && !elapsed && (
+              {open && mine && !demo && !elapsed && (
                 <small>Join before {date(v.expires)} · sign separately</small>
               )}
               {demo ? (
-                <small>Practice wallet · No real funds</small>
+                mine && signing ? null : (
+                  <small>Simulated wallet</small>
+                )
               ) : (
                 <>
                   <code>{v.merchant}</code>
@@ -829,21 +1053,33 @@ export default function Room({
               )}
             </div>
           </div>
+          {signing && mine && (
+            <div className="box">
+              <b>
+                {mine.asset === 'XLM'
+                  ? 'Spend up to ' + mine.cap + ' XLM'
+                  : 'Pay ' + money(mine.amount) + ' USDC'}
+              </b>
+              <p>
+                {v.me === 0
+                  ? 'Plus ' +
+                    fee(v) +
+                    ' XLM network fee, even if the submitted transaction fails.'
+                  : 'No network fee for you.'}{' '}
+                All shares settle together.
+              </p>
+            </div>
+          )}
           {(v.eventDate ||
             v.quantity ||
             v.delivery ||
             v.policy ||
             v.support) && (
-            <details className="orderTerms" open={!!mine && signing}>
-              <summary>Booking terms & support</summary>
+            <details className="orderTerms">
+              <summary>Order terms & support</summary>
               {(v.eventDate || v.quantity) && (
                 <p>
-                  {[
-                    v.eventDate,
-                    v.quantity &&
-                      v.quantity +
-                        (v.quantity === '1' ? ' ticket' : ' tickets'),
-                  ]
+                  {[v.eventDate, v.quantity && 'Quantity ' + v.quantity]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -905,29 +1141,7 @@ export default function Room({
                   outcome is still unknown.
                 </p>
               )}
-              {demo && !stopped && (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    practice({
-                      ...view,
-                      status: 'settled',
-                      me: -1,
-                      confirmedAt: time,
-                      fee: String(shares.length * 100),
-                      shares: shares.map((s) => ({
-                        ...s,
-                        spent:
-                          s.asset === 'USDC'
-                            ? s.amount
-                            : decimal((units(s.amount) + 1n) / 2n),
-                      })),
-                    })
-                  }
-                >
-                  Confirm demo payment <Check />
-                </button>
-              )}
+              {demo && !stopped && <p role="status">Simulating settlement…</p>}
             </div>
           ) : elapsed ? (
             <div className="box">
@@ -937,13 +1151,6 @@ export default function Room({
             </div>
           ) : (
             <>
-              {allocating && admin && (
-                <p>
-                  Send one trusted friend the leader link. They’ll split this
-                  fixed total and send each payer a separate invite. Your seller
-                  page stays private.
-                </p>
-              )}
               {admin &&
                 (allocating || open || signing) &&
                 (demo || leaderLink) && (
@@ -952,12 +1159,59 @@ export default function Room({
                     disabled={disabled}
                     onClick={() => (demo ? switchView(-2) : show('leader'))}
                   >
-                    {demo ? 'Open as group leader' : 'Share leader link'}{' '}
+                    {demo ? 'Next, open as customer' : 'Share checkout link'}{' '}
                     <ArrowRight />
                   </button>
                 )}
-              {allocating && leader && (
+              {allocating && leader && !splitting && (
+                <div className="paymentChoice">
+                  {guided && (
+                    <button
+                      className="primary"
+                      style={{ gridColumn: '1 / -1' }}
+                      disabled={disabled}
+                      onClick={() =>
+                        update('allocate', { shares: view.shares })
+                      }
+                    >
+                      Split 4 USDC + 6 USDC <ArrowRight />
+                    </button>
+                  )}
+                  <button
+                    className={guided ? 'sub' : 'primary'}
+                    disabled={disabled}
+                    onClick={() => split(true)}
+                  >
+                    {guided ? 'Customize split' : 'Split with friends'}{' '}
+                    <ArrowRight />
+                  </button>
+                  <button
+                    className="sub"
+                    disabled={disabled}
+                    onClick={() =>
+                      update('allocate', {
+                        shares: [{ name: 'Buyer', amount: view.total }],
+                      })
+                    }
+                  >
+                    Pay in full
+                  </button>
+                  <small>
+                    Pay in USDC or use XLM with a spending limit. You’ll review
+                    before signing.
+                  </small>
+                </div>
+              )}
+              {allocating && leader && splitting && (
+                <button className="text violet" onClick={() => split(false)}>
+                  <ArrowLeft />
+                  Payment options
+                </button>
+              )}
+              {allocating && leader && splitting && (
                 <Allocation
+                  own={own}
+                  setOwn={setOwn}
                   view={view}
                   demo={demo}
                   disabled={disabled}
@@ -983,6 +1237,8 @@ export default function Room({
                     </div>
                   ) : (
                     <Allocation
+                      own={own}
+                      setOwn={setOwn}
                       view={view}
                       demo={demo}
                       disabled={disabled}
@@ -991,11 +1247,29 @@ export default function Room({
                   )}
                 </>
               )}
+              {leader &&
+                solo &&
+                !modifying &&
+                ((open && !ready) || signing) && (
+                  <button
+                    className="primary"
+                    disabled={disabled}
+                    onClick={() => pay(0)}
+                  >
+                    {signing ? 'Review and sign' : 'Continue to payment'}
+                  </button>
+                )}
               {ready && leader && !modifying && (
                 <div className="box">
-                  <b>Everyone joined. Are they all here?</b>
+                  <b>
+                    {solo
+                      ? 'Your wallet is ready.'
+                      : 'Everyone joined. Are they all here?'}
+                  </b>
                   <p>
-                    Ask everyone to open their link now. Starting locks all
+                    {solo
+                      ? 'Continue to review your payment. Starting locks all'
+                      : 'Ask everyone to open their link now. Starting locks all'}
                     shares and gives each person up to five minutes to sign,
                     ending no later than {date(v.expires)}.
                   </p>
@@ -1004,7 +1278,7 @@ export default function Room({
                     disabled={disabled || remaining < 90}
                     onClick={() => update('start')}
                   >
-                    Start signing <ArrowRight />
+                    {solo ? 'Review payment' : 'Start signing'} <ArrowRight />
                   </button>
                 </div>
               )}
@@ -1014,24 +1288,15 @@ export default function Room({
                   attempt after this one closes.
                 </div>
               )}
-              {open && leader && !ready && !modifying && (
-                <p>
-                  Send each person only their own link. If you’re paying, open
-                  your own invite too. Once everyone joins, you start the
-                  signing clock. Keep this page private.
-                </p>
-              )}
-              {open && admin && (
-                <p>
-                  The group leader is coordinating invites. Once everyone joins,
-                  the leader starts a signing window of up to five minutes. Wait
-                  for payment confirmation before delivery.
-                </p>
-              )}
               {open && mine && !joined(mine) && (
                 <>
                   <p>
-                    If you’re not {mine.name}, ask the leader for your own link.
+                    {!solo && (
+                      <>
+                        If you’re not {mine.name}, ask the organizer for your
+                        own link.
+                      </>
+                    )}
                   </p>
                   {mine.needsChange && (
                     <div role="status" className="box">
@@ -1050,7 +1315,7 @@ export default function Room({
                     connect={connect}
                     submit={(selection) => update('join', { selection })}
                   />
-                  {!mine.needsChange && (
+                  {!solo && !mine.needsChange && (
                     <button
                       className="text violet"
                       disabled={disabled}
@@ -1072,9 +1337,12 @@ export default function Room({
                     </b>
                     <code>{mine.address}</code>
                     <p>
-                      No funds have moved. Keep this page open or return through
-                      this link. The leader starts signing when everyone is
-                      ready. You’ll have up to five minutes.
+                      No funds have moved.{' '}
+                      {solo
+                        ? 'Continue to review and sign.'
+                        : fromSplit
+                          ? 'Return to checkout to invite friends and start signing.'
+                          : 'Keep this page open. You’ll have up to five minutes to sign once everyone joins.'}
                     </p>
                   </div>
                   <button
@@ -1086,7 +1354,7 @@ export default function Room({
                   </button>
                   {demo && (
                     <button className="sub" onClick={() => switchView(-2)}>
-                      Back to group leader
+                      Back to checkout
                     </button>
                   )}
                 </>
@@ -1118,11 +1386,13 @@ export default function Room({
                     </>
                   ) : (
                     <p>
-                      {demo
-                        ? 'Open each participant’s view to simulate signing.'
-                        : leader
-                          ? 'Remind each payer to reopen their original link and sign now.'
-                          : 'The group is signing. Wait for the final receipt.'}
+                      {solo
+                        ? 'Review the amount and sign with the wallet you used to join.'
+                        : demo
+                          ? 'Open each participant’s view to simulate signing.'
+                          : leader
+                            ? 'Remind each payer to reopen their original link and sign now.'
+                            : 'The group is signing. Wait for the final receipt.'}
                     </p>
                   )}
                   {mismatch && (
@@ -1141,14 +1411,17 @@ export default function Room({
                       {money(v.total)} USDC received by {v.seller}
                     </b>
                     <p>
-                      {mine?.spent && (
+                      {contribution?.spent && (
                         <>
-                          You paid {money(mine.spent)} {mine.asset}
-                          {mine.asset === 'XLM'
-                            ? ' against a maximum of ' + mine.cap + ' XLM'
+                          You paid {money(contribution.spent)}{' '}
+                          {contribution.asset}
+                          {contribution.asset === 'XLM'
+                            ? ' against a maximum of ' +
+                              contribution.cap +
+                              ' XLM'
                             : ''}
                           .{' '}
-                          {v.me === 0 && v.fee
+                          {receiptIndex === 0 && v.fee
                             ? 'Network fee · ' +
                               decimal(BigInt(v.fee)) +
                               ' XLM. '
@@ -1157,9 +1430,9 @@ export default function Room({
                       )}
                       {demo ? 'No transaction was submitted. ' : ''}
                       {v.delivered
-                        ? 'The merchant marked this booking as delivered.'
+                        ? 'The merchant marked this order as delivered.'
                         : admin
-                          ? 'Deliver the booking once. Mark it delivered below after handoff.'
+                          ? 'Deliver the order once. Mark it delivered below after handoff.'
                           : 'Contact the merchant about delivery and keep this reference.'}
                     </p>
                   </div>
@@ -1168,6 +1441,31 @@ export default function Room({
                       Verified {date(v.confirmedAt)}
                       {demo ? ' · simulation' : ''}
                     </small>
+                  )}
+                  {leader && !demo && !contribution && (
+                    <button
+                      className="primary"
+                      onClick={recoverReceipt}
+                      disabled={busy}
+                    >
+                      Verify wallet for my receipt
+                    </button>
+                  )}
+                  {admin && demo && (
+                    <div className="box">
+                      <p>
+                        If a spending limit is exceeded, the seller receives
+                        nothing. A network fee can still apply.
+                      </p>
+                      <a
+                        className="text violet"
+                        target="_blank"
+                        rel="noreferrer"
+                        href="https://horizon-testnet.stellar.org/transactions/9e2c98b296012e24cf86934c09faca04019187072292eb13eae1bbedffda0563/operations"
+                      >
+                        View a separate Testnet example <ExternalLink />
+                      </a>
+                    </div>
                   )}
                   <button className="sub" onClick={receipt}>
                     {demo ? 'Download practice receipt' : 'Download receipt'}
@@ -1188,7 +1486,7 @@ export default function Room({
               {unpaid && (
                 <p>
                   Expiry verified at ledger {v.checkedLedger}. Contact the
-                  seller if you still need the booking.
+                  seller if you still need the order.
                 </p>
               )}
               {failed && (
@@ -1201,8 +1499,8 @@ export default function Room({
                 <p>
                   This order closed before payment.{' '}
                   {admin
-                    ? 'Review the booking before retrying.'
-                    : 'Ask the seller if the booking can be reopened.'}
+                    ? 'Review the order before retrying.'
+                    : 'Ask the seller if the order can be reopened.'}
                 </p>
               )}
               {restart && (
@@ -1235,13 +1533,25 @@ export default function Room({
                     </small>
                   </div>
                 </div>
+                {leader &&
+                  !demo &&
+                  !solo &&
+                  !modifying &&
+                  (open || signing) && (
+                    <OwnShareChoice
+                      shares={shares}
+                      own={own}
+                      setOwn={setOwn}
+                      disabled={disabled}
+                    />
+                  )}
                 {leader && open && (
                   <button
                     className="text violet"
                     disabled={disabled}
                     onClick={() => edit(view.revision || 1)}
                   >
-                    Correct details
+                    {solo ? 'Split with friends' : 'Correct details'}
                   </button>
                 )}
                 {(!mine || signing) &&
@@ -1252,7 +1562,9 @@ export default function Room({
                         <div>
                           <b>
                             {s.name}
-                            {i === v.me ? ' (you)' : ''}
+                            {i === v.me || (leader && !demo && i === own)
+                              ? ' (you)'
+                              : ''}
                           </b>
                           <small>
                             {money(s.amount)} USDC ·{' '}
@@ -1286,44 +1598,77 @@ export default function Room({
                           )}
                         </div>
                       </div>
-                      {leader && (open || signing) && (demo || v.invites) && (
-                        <div className="actions">
-                          <button
-                            className="sub invitation"
-                            aria-label={
-                              demo && signing
-                                ? (s.signed ? 'View ' : 'Sign as ') + s.name
-                                : (signing
-                                    ? 'Resend to '
-                                    : joined(s)
-                                      ? 'Manage '
-                                      : 'Invite ') + s.name
-                            }
-                            disabled={disabled}
-                            onClick={() => {
-                              if (demo && signing) return switchView(i)
-                              select(i)
-                              show('qr')
-                            }}
-                          >
-                            {demo && signing ? (
-                              <>
-                                {s.signed ? 'View' : 'Sign as ' + s.name}
-                                <ArrowRight />
-                              </>
-                            ) : (
-                              <>
-                                <QrCode />
-                                {signing
-                                  ? 'Resend'
-                                  : joined(s)
-                                    ? 'Manage'
-                                    : 'Invite'}
-                              </>
+                      {leader &&
+                        !solo &&
+                        (open || signing) &&
+                        (demo || v.invites) && (
+                          <div className="actions">
+                            {(demo || i === own) &&
+                              !s.signed &&
+                              !(demo && signing) && (
+                                <button
+                                  className="sub"
+                                  disabled={disabled}
+                                  aria-label={
+                                    (demo
+                                      ? 'Open ' + s.name
+                                      : signing
+                                        ? 'Sign my share'
+                                        : joined(s)
+                                          ? 'View my share'
+                                          : 'Pay my share') +
+                                    ' · ' +
+                                    s.name
+                                  }
+                                  onClick={() => pay(i)}
+                                >
+                                  {demo
+                                    ? 'Open ' + s.name
+                                    : signing
+                                      ? 'Sign my share'
+                                      : joined(s)
+                                        ? 'View my share'
+                                        : 'Pay my share'}
+                                </button>
+                              )}
+                            {(demo || i !== own) && (
+                              <button
+                                className="sub invitation"
+                                aria-label={
+                                  demo && signing
+                                    ? (s.signed ? 'View ' : 'Sign as ') + s.name
+                                    : (signing
+                                        ? 'Resend to '
+                                        : joined(s)
+                                          ? 'Manage '
+                                          : 'Invite ') + s.name
+                                }
+                                disabled={disabled}
+                                onClick={() => {
+                                  if (demo && signing) return switchView(i)
+                                  select(i)
+                                  show('qr')
+                                }}
+                              >
+                                {demo && signing ? (
+                                  <>
+                                    {s.signed ? 'View' : 'Sign as ' + s.name}
+                                    <ArrowRight />
+                                  </>
+                                ) : (
+                                  <>
+                                    <QrCode />
+                                    {signing
+                                      ? 'Resend'
+                                      : joined(s)
+                                        ? 'Manage'
+                                        : 'Invite'}
+                                  </>
+                                )}
+                              </button>
                             )}
-                          </button>
-                        </div>
-                      )}
+                          </div>
+                        )}
                       {signing && s.address && (
                         <div className="review">
                           <small>
@@ -1350,7 +1695,18 @@ export default function Room({
                       </div>
                     )}
                     <div className="payBar">
-                      <small>Your share · {money(mine.amount)} USDC</small>
+                      <small className="payTo">
+                        {mine.name} → {v.seller} · {money(mine.amount)} USDC
+                      </small>
+                      <small>
+                        {mine.asset === 'XLM'
+                          ? 'Max ' + mine.cap + ' XLM'
+                          : 'Direct USDC'}{' '}
+                        ·{' '}
+                        {v.me === 0
+                          ? 'Plus ' + fee(v) + ' XLM fee'
+                          : 'No fee for you'}
+                      </small>
                       <button
                         className="primary"
                         disabled={disabled || mismatch}
@@ -1420,6 +1776,28 @@ export default function Room({
               </a>
             </div>
           )}
+          {demo && (
+            <details className="exploreDemo">
+              <summary>Explore another view</summary>{' '}
+              <label className="switch">
+                <select
+                  aria-label="Demo perspective"
+                  value={v.me}
+                  onChange={(e) => switchView(+e.target.value)}
+                >
+                  <option value={-1}>Demo · Seller</option>
+                  <option value={-2}>Demo · Customer</option>
+                  {!allocating &&
+                    !modifying &&
+                    shares.map((s, i) => (
+                      <option key={i} value={i}>
+                        Demo · {s.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </details>
+          )}
           {demo && running && !elapsed && (
             <button
               className="text"
@@ -1428,18 +1806,6 @@ export default function Room({
               }
             >
               Simulate expiry
-            </button>
-          )}
-          {demo && (elapsed || stopped) && (
-            <button
-              className="sub"
-              onClick={() => {
-                edit(undefined)
-                track({})
-                practice({ ...draft!, expires: now() + 1800 })
-              }}
-            >
-              Restart demo
             </button>
           )}
           {demo && (
@@ -1460,13 +1826,15 @@ export default function Room({
               <h2>{v.title}</h2>
             </div>
             <div className="stub">
-              <small>Order total</small>
-              <div className="price">
-                {money(v.total)} <em>USDC</em>
-              </div>
-              <p>
-                {v.seller} · {v.reference}
-              </p>
+              <small>{mine ? 'Order total' : 'Order reference'}</small>
+              {mine ? (
+                <div className="price">
+                  {money(v.total)} <em>USDC</em>
+                </div>
+              ) : (
+                <b>{v.reference}</b>
+              )}
+              <p>{v.seller}</p>
             </div>
           </div>
           <div className="box details">
@@ -1477,8 +1845,11 @@ export default function Room({
               </p>
             )}
             <p>
-              One exact payment from separate wallets. The merchant handles
-              booking and delivery.
+              {admin
+                ? 'Track payment here, then deliver the order yourself.'
+                : solo
+                  ? 'You pay the whole order. The seller handles delivery.'
+                  : 'The seller receives the full amount in one transaction and handles delivery.'}
             </p>
             {!demo && (
               <details>
@@ -1560,10 +1931,10 @@ export default function Room({
         >
           <p>
             {modal === 'cancel'
-              ? 'Stopping does not revoke existing signatures. Wait for a verified outcome before releasing tickets or starting over.'
+              ? 'Stopping does not revoke existing signatures. Wait for a verified outcome before delivering the order or starting over.'
               : modal === 'retry'
                 ? 'This creates a new attempt on the same order. Old links will stop working. A new split and fresh approvals are required.'
-                : 'Only confirm after you have actually delivered this booking. This records delivery without sending tickets.'}
+                : 'Only confirm after you have actually delivered this order. This records delivery without fulfilling the order for you.'}
           </p>
           <button
             className="primary"

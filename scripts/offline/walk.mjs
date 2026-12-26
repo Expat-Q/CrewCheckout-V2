@@ -26,6 +26,8 @@ const usd = new Asset(
 const networkPassphrase = Networks.TESTNET
 const digest = (t) => Buffer.from(t.hash()).toString('hex')
 async function live() {
+  const solo = process.argv.includes('--solo')
+  const organizer = process.argv.includes('--organizer')
   const [a, b, m] = Array.from({ length: 3 }, () => Keypair.random())
   const [A, B, M] = [a, b, m].map((k) => k.publicKey())
   const browser = await chromium.launch({ executablePath, headless: true })
@@ -37,15 +39,28 @@ async function live() {
     p.setDefaultTimeout(10000)
     p.on('pageerror', (e) => console.log(e.message))
     if (k) {
+      let omitSignature = solo && k === a
       await p.exposeFunction('signTest', (raw) => {
         const t = TransactionBuilder.fromXDR(raw, networkPassphrase)
-        assert.equal(t.operations.length, 2)
-        assert(t.operations.every((o) => o.destination === M))
-        assert.equal(t.source, A)
-        assert.equal(t.operations[0].amount, '4.0000000')
-        assert.equal(t.operations[1].destAmount, '6.0000000')
-        assert.equal(t.operations[1].sendMax, '4.0000000')
-        assert.equal(t.fee, '200')
+        if (solo) {
+          assert.equal(t.operations.length, 1)
+          assert.equal(t.operations[0].destination, M)
+          assert.equal(t.source, A)
+          assert.equal(t.operations[0].amount, '10.0000000')
+          assert.equal(t.fee, '100')
+        } else {
+          assert.equal(t.operations.length, 2)
+          assert(t.operations.every((o) => o.destination === M))
+          assert.equal(t.source, A)
+          assert.equal(t.operations[0].amount, '4.0000000')
+          assert.equal(t.operations[1].destAmount, '6.0000000')
+          assert.equal(t.operations[1].sendMax, '4.0000000')
+          assert.equal(t.fee, '200')
+        }
+        if (omitSignature) {
+          omitSignature = false
+          return raw
+        }
         t.sign(k)
         console.log('SDK test signer', digest(t))
         return t.toXDR()
@@ -103,84 +118,144 @@ async function live() {
       await admin.locator('[name=' + field + ']').fill(value)
     await click(admin, 'Connect & review')
     await click(admin, 'Verify & create order')
-    await click(admin, 'Share leader link')
+    await click(admin, 'Share checkout link')
     const leaderLink = await admin.locator('dialog .inviteURL').innerText()
     await click(admin, 'Close')
     const locked = await open(390, m)
     await locked.goto(admin.url())
     await click(locked, 'Unlock with seller wallet')
-    await locked.getByText('Share leader link', { exact: true }).waitFor()
+    await locked.getByText('Share checkout link', { exact: true }).waitFor()
     await locked.close()
     console.log('Seller verification and fresh profile unlock passed')
-    const leader = await open(390)
+    const leader = await open(390, solo || organizer ? a : undefined)
     await leader.goto(leaderLink)
-    await click(leader, 'Custom')
-    for (const [i, name] of ['Ada', 'Tobi'].entries()) {
+    if (solo) {
+      await click(leader, 'Pay in full')
+      await click(leader, 'Connect wallet to join')
+      await leader.getByLabel('I agree to pay the network fee').check()
+      await click(leader, 'Join checkout')
+      await click(leader, 'Continue to signing')
+      await click(leader, 'Review payment')
+      let submitted = 0
+      leader.on('request', (req) => {
+        if (
+          req.url().endsWith('/api/crew') &&
+          req.postDataJSON()?.action === 'sign'
+        )
+          submitted++
+      })
+      await click(leader, 'Sign with Varial')
       await leader
-        .getByLabel('Participant ' + (i + 1), { exact: true })
-        .fill(name)
-      await leader
-        .getByLabel('Share ' + (i + 1) + ' in USDC')
-        .fill(i ? '6' : '4')
-    }
-    await click(leader, 'Create private invites')
-    const buyers = []
-    for (const [i, name] of ['Ada', 'Tobi'].entries()) {
-      await click(leader, 'Invite ' + name)
-      const link = await leader.locator('dialog .inviteURL').innerText()
-      await click(leader, 'Close')
-      const p = await open(i ? 390 : 1200, i ? b : a)
-      buyers.push(p)
-      await p.goto(link)
-      if (i) {
-        await click(p, 'Pay in XLM')
-        await click(p, 'Get live quote')
-        await p.getByLabel('Maximum spend in XLM').fill('4')
-      }
-      await click(p, 'Connect wallet to join')
-      if (!i) await p.getByLabel('I agree to pay the network fee').check()
-      await click(p, 'Join checkout')
-      await p
-        .locator('.groupHeading h1')
-        .filter({ hasText: 'Waiting for the group' })
+        .getByRole('alert')
+        .filter({ hasText: /differs from the reviewed/ })
         .waitFor()
-      if (!i) {
-        await click(p, 'Leave or change payment')
-        await click(p, 'Confirm leave')
-        await p.getByLabel('I agree to pay the network fee').check()
+      assert.equal(submitted, 0)
+      console.log('Missing signature stopped before submission')
+      await click(leader, 'Sign with Varial')
+    } else {
+      await click(leader, 'Split with friends')
+      await click(leader, 'Custom')
+      for (const [i, name] of ['Ada', 'Tobi'].entries()) {
+        await leader
+          .getByLabel('Participant ' + (i + 1), { exact: true })
+          .fill(name)
+        await leader
+          .getByLabel('Share ' + (i + 1) + ' in USDC')
+          .fill(i ? '6' : '4')
+      }
+      if (organizer)
+        await leader.getByLabel('Your role in this order').selectOption('0')
+      await click(leader, 'Create private invites')
+      await leader.getByRole('button', { name: 'Invite Tobi' }).waitFor()
+      assert.equal(
+        await leader.getByRole('button', { name: /Pay my share/ }).count(),
+        organizer ? 1 : 0,
+      )
+      if (organizer) {
+        assert.equal(
+          await leader.getByRole('button', { name: 'Invite Ada' }).count(),
+          0,
+        )
+        await leader.reload()
+      }
+      const buyers = []
+      for (const [i, name] of ['Ada', 'Tobi'].entries()) {
+        if (organizer && !i) {
+          await click(leader, 'Pay my share · Ada')
+          await click(leader, 'Connect wallet to join')
+          await leader.getByLabel('I agree to pay the network fee').check()
+          await click(leader, 'Join checkout')
+          await leader
+            .getByRole('heading', { name: 'Waiting for the group' })
+            .waitFor()
+          assert.equal(leader.url(), leaderLink)
+          await click(leader, 'Back to checkout')
+          continue
+        }
+        await click(leader, 'Invite ' + name)
+        const link = await leader.locator('dialog .inviteURL').innerText()
+        await click(leader, 'Close')
+        const p = await open(i ? 390 : 1200, i ? b : a)
+        buyers.push(p)
+        await p.goto(link)
+        if (i) {
+          await click(p, 'Pay in XLM')
+          await click(p, 'Get live quote')
+          await p.getByLabel('Maximum spend in XLM').fill('4')
+        }
+        await click(p, 'Connect wallet to join')
+        if (!i) await p.getByLabel('I agree to pay the network fee').check()
         await click(p, 'Join checkout')
         await p
           .locator('.groupHeading h1')
           .filter({ hasText: 'Waiting for the group' })
           .waitFor()
-        console.log('Verified leave and rejoin passed')
+        if (!i) {
+          await click(p, 'Leave or change payment')
+          await click(p, 'Confirm leave')
+          await p.getByLabel('I agree to pay the network fee').check()
+          await click(p, 'Join checkout')
+          await p
+            .locator('.groupHeading h1')
+            .filter({ hasText: 'Waiting for the group' })
+            .waitFor()
+          console.log('Verified leave and rejoin passed')
+        }
+        console.log('Wallet proof accepted for', name)
       }
-      console.log('Wallet proof accepted for', name)
+      await click(leader, 'Start signing')
+      for (const p of buyers)
+        await p.getByRole('button', { name: 'Sign with Varial' }).waitFor()
+      if (organizer) {
+        await click(leader, 'Sign my share · Ada')
+        await click(leader, 'Sign with Varial')
+        await leader
+          .getByRole('heading', { name: 'Collecting signatures' })
+          .waitFor()
+      } else {
+        const terms = await Promise.all(
+          buyers.map((p) =>
+            p.evaluate(async () => {
+              const [, id, token] = location.hash.split('/')
+              const response = await fetch('/api/crew', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, token, action: 'get' }),
+              })
+              const v = await response.json()
+              return [v.maxTime, v.hash, v.shares[v.me].amount]
+            }),
+          ),
+        )
+        assert.equal(terms[0][0], terms[1][0])
+        assert.equal(terms[0][1], terms[1][1])
+        assert.deepEqual(
+          terms.map((x) => x[2]),
+          ['4', '6'],
+        )
+      }
+      for (const p of buyers) await click(p, 'Sign with Varial')
     }
-    await click(leader, 'Start signing')
-    for (const p of buyers)
-      await p.getByRole('button', { name: 'Sign with Varial' }).waitFor()
-    const terms = await Promise.all(
-      buyers.map((p) =>
-        p.evaluate(async () => {
-          const [, id, token] = location.hash.split('/')
-          const response = await fetch('/api/crew', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, token, action: 'get' }),
-          })
-          const v = await response.json()
-          return [v.maxTime, v.hash, v.shares[v.me].amount]
-        }),
-      ),
-    )
-    assert.equal(terms[0][0], terms[1][0])
-    assert.equal(terms[0][1], terms[1][1])
-    assert.deepEqual(
-      terms.map((x) => x[2]),
-      ['4', '6'],
-    )
-    for (const p of buyers) await click(p, 'Sign with Varial')
     await admin
       .getByRole('heading', { name: 'Checking payment' })
       .waitFor({ timeout: 11000 })

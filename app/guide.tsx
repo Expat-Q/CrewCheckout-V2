@@ -1,16 +1,6 @@
-import { useEffect, useState } from 'react'
-import { net } from './core'
+import { DeviceCheck, SetupSteps } from './wallet-check'
 import { CopyButton } from './ui'
 import { deliveryMode } from './invites'
-
-const checks = {
-  checking: 'Looking for Varial…',
-  missing: 'Varial is unavailable in this browser.',
-  ready: 'Varial detected on Stellar Testnet.',
-  network: 'Switch Varial to Stellar Testnet.',
-  locked: 'Unlock Varial and check the selected network.',
-  insecure: 'Open the original HTTPS link to use your wallet.',
-}
 
 function ResumeLink() {
   // Only ever offer to copy a payer credential. Skip tracking parameters.
@@ -43,81 +33,16 @@ function ResumeLink() {
 }
 
 export function Setup({ payer, live }: { payer: boolean; live: boolean }) {
-  const [state, show] = useState<keyof typeof checks>('checking')
-  const [attempt, retry] = useState(0)
-  useEffect(() => {
-    if (!live) return
-    let closed = false
-    async function detect(): Promise<keyof typeof checks> {
-      if (!window.isSecureContext) return 'insecure'
-      const api = await import('@stellar/varial-sdk')
-      if (!(await api.isConnected()).isConnected) return 'missing'
-      const network = await api.getNetwork()
-      if (!network.networkPassphrase) return 'locked'
-      return network.networkPassphrase === net ? 'ready' : 'network'
-    }
-    const timer = window.setTimeout(() => {
-      closed = true
-      show('locked')
-    }, 4500)
-    detect()
-      .then((next) => {
-        if (!closed) show(next)
-      })
-      .catch(() => {
-        if (!closed) show('locked')
-      })
-      .finally(() => window.clearTimeout(timer))
-    return () => {
-      closed = true
-      window.clearTimeout(timer)
-    }
-  }, [live, attempt])
   return (
     <div className="setupBox">
-      {live && (
-        <div className="deviceCheck">
-          <b role="status">{checks[state]}</b>
-          {state !== 'ready' &&
-            state !== 'checking' &&
-            state !== 'insecure' && (
-              <>
-                <p>
-                  Open the link in your regular browser outside the messaging
-                  app. Enable the Varial extension in a supported desktop
-                  browser and select Stellar Testnet.
-                </p>
-                <button
-                  className="text violet"
-                  onClick={() => {
-                    show('checking')
-                    retry((n) => n + 1)
-                  }}
-                >
-                  Check again
-                </button>
-              </>
-            )}
-        </div>
-      )}
+      {live && <DeviceCheck />}
       {payer && live && <ResumeLink />}
-      <ol>
-        <li>
-          Use a separate testnet wallet for each buyer and for the seller. Never
-          share recovery words.
-        </li>
-        <li>
-          {payer
-            ? 'Pay in test USDC or set an XLM limit. The first wallet also pays the network fee.'
-            : 'Allow enough room to receive the full amount in test USDC.'}{' '}
-          A trustline lets your wallet hold this specific USDC asset.
-        </li>
-        <li>
-          {payer
-            ? 'Joining proves wallet ownership. It reserves no funds. Return to the same invite when the leader starts signing.'
-            : 'Verify your receiving wallet to issue orders. Keep your seller link private.'}
-        </li>
-      </ol>
+      {live && <SetupSteps payer={payer} />}
+      <p>
+        {payer
+          ? 'Each person uses their own wallet. Joining proves ownership. Return to the same invite when signing starts.'
+          : 'Verify your receiving wallet to issue orders. Keep your seller link private.'}
+      </p>
     </div>
   )
 }
@@ -127,16 +52,16 @@ export function Guide({ role, demo }: { role?: number; demo: boolean }) {
     <>
       <p>
         {demo
-          ? 'This practice order uses simulated wallets and payments. Use the role selector to play every part.'
+          ? 'This practice order uses simulated wallets and payments. Follow the next action to see the same order from each person’s perspective.'
           : 'Keep this page private. To resume, reopen your latest invitation, including the part after #.'}
       </p>
       {role === -2 ? (
         <>
           <h3>Coordinate the group</h3>
           <p>
-            Assign one share per wallet. Send each link separately. Include
-            yourself if you plan to pay. Confirm everyone is online before
-            starting the signing timer.
+            Pay in full or assign one share per wallet. Use Pay my share beside
+            your name and send each friend a private invitation. Confirm
+            everyone is online before starting the signing timer.
           </p>
           <p>
             A copied link only means it was copied. Check who joined and follow
@@ -148,7 +73,7 @@ export function Guide({ role, demo }: { role?: number; demo: boolean }) {
         <>
           <h3>Manage the booking</h3>
           <p>
-            Give the setup link to one trusted leader. To resume on another
+            Send the checkout link to one trusted customer. To resume on another
             device, open My orders and verify the original receiving wallet.
             Confirm settlement before issuing tickets, then record delivery
             once.

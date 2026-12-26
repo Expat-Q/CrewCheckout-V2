@@ -224,6 +224,7 @@ function example(count: number): View {
   }
 }
 export default function Checkout({ offline = false }: { offline?: boolean }) {
+  const [personal, selectPersonal] = useState('')
   const [route, go] = useState(''),
     [role, setRole] = useState<number>(),
     [addr, setAddr] = useState(''),
@@ -239,6 +240,7 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
       setSeed(undefined)
       const preset = next.match(/^#demo\/([2-5])$/)
       setRole(undefined)
+      selectPersonal('')
       go(next)
       show('')
       err('')
@@ -288,12 +290,43 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
     err('')
     show(which)
   }
+  // Clear stale UI on return from an extension or another tab. Signing also
+  // rechecks the account and network immediately before and after the prompt.
+  const [lost, disconnected] = useState('')
+  useEffect(() => {
+    if (!addr || draft || busy || offline) return
+    let active = true,
+      checking = false
+    async function recheck() {
+      if (document.hidden || checking) return
+      checking = true
+      try {
+        const current = await wallet()
+        if (current.address !== addr) throw Error('The active wallet changed.')
+      } catch (e) {
+        if (active) {
+          setAddr('')
+          disconnected((e as Error).message)
+        }
+      } finally {
+        checking = false
+      }
+    }
+    window.addEventListener('focus', recheck)
+    document.addEventListener('visibilitychange', recheck)
+    return () => {
+      active = false
+      window.removeEventListener('focus', recheck)
+      document.removeEventListener('visibilitychange', recheck)
+    }
+  }, [addr, draft, busy, offline])
   async function connect() {
     if (offline || draft) return
     wait(true)
     err('')
     try {
       const { address } = await wallet(true)
+      disconnected('')
       setAddr(address)
       show('')
       return address
@@ -364,7 +397,7 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
           )}
           <div className="rightBar">
             <span className="mode">
-              {demo ? 'Practice mode' : 'Stellar testnet'}
+              {demo ? 'Practice · No funds' : 'Stellar testnet'}
             </span>
             {!demo && (
               <button className="dark" onClick={() => open('wallet')}>
@@ -383,15 +416,15 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
             )}
           </div>
         </div>
-        {room && (
+        {room && !demo && (
           <div className="roleLine">
             <strong>
               {payer
                 ? 'My share'
                 : role === -2
-                  ? 'Private leader workspace'
+                  ? 'Your checkout'
                   : role === -1
-                    ? 'Private seller workspace'
+                    ? 'Seller · Your order'
                     : 'Private checkout'}
             </strong>
             {demo ? (
@@ -405,6 +438,14 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
         )}
       </header>
       <main>
+        {lost && !demo && (
+          <div className="box" role="alert">
+            {lost}{' '}
+            <button className="text violet" disabled={busy} onClick={connect}>
+              Reconnect to continue
+            </button>
+          </div>
+        )}
         {liveRoom && offline ? (
           <div className="card narrow">
             <h1>Open the original link</h1>
@@ -418,10 +459,12 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
           </div>
         ) : room ? (
           <Room
-            key={route + editor}
+            key={(personal || route) + editor}
+            openShare={selectPersonal}
+            fromSplit={!!personal}
             onRole={setRole}
             draft={draft}
-            route={route}
+            route={personal || route}
             connect={connect}
             addr={addr}
             back={back}

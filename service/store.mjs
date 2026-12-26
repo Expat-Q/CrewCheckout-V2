@@ -106,8 +106,8 @@ function saleDetails(payload) {
 function validate(payload, now) {
   const { total, minutes, shares } = payload
   check(
-    Array.isArray(shares) && shares.length >= 2 && shares.length <= 5,
-    'Choose two to five participants.',
+    Array.isArray(shares) && shares.length >= 1 && shares.length <= 5,
+    'Choose one to five buyers.',
   )
   check(
     Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440,
@@ -789,7 +789,7 @@ export function createStore(
       check(payload.revision === row.revision, stale, 409)
       check(
         o.status === 'open' &&
-          o.shares.length >= 2 &&
+          o.shares.length >= 1 &&
           o.shares.every((s) => s.address),
         'Wait for everyone to join before starting.',
         409,

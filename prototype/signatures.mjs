@@ -35,7 +35,7 @@ function parse(xdr) {
 function inspect(unsignedXdr) {
   const tx = parse(unsignedXdr)
   const ops = tx.operations
-  check(!tx.signatures.length && ops.length >= 2 && ops.length <= 5, 'Expected unsigned group transaction')
+  check(!tx.signatures.length && ops.length >= 1 && ops.length <= 5, 'Expected unsigned group transaction')
   check(tx.tx.ext.type === 'v0' && tx.tx.cond.type === 'precondTime' &&
     tx.memo.type === 'none' && tx.timeBounds.minTime === '0', 'Unsupported memo or preconditions')
   const now = BigInt(Math.floor(Date.now() / 1000))

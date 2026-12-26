@@ -10,7 +10,87 @@ type Row = {
   expected: string
   restricted?: boolean
 }
-type Draft = { until: number; rows: Row[]; fee: number; custom: boolean }
+type PickShare = (index: number, rows?: Share[]) => void
+
+// Local routing hint only. This never grants rights or bypasses wallet proof.
+// Match both name and amount so reordering or editing a split cannot silently
+// transfer a selection to a different person.
+export function useOwnShare(
+  view: View | undefined,
+  demo: boolean,
+): [number, PickShare] {
+  const key =
+    !demo && view?.me === -2 ? 'crew-role-' + view.id + '-' + view.attempt : ''
+  const [local, remember] = useState<{ key: string; value: string }>()
+  const signature = (s: Share) =>
+    JSON.stringify([s.name, decimal(units(s.amount))])
+  const choose: PickShare = (index, rows = view?.shares || []) => {
+    if (!key) return
+    const value = rows[index] ? signature(rows[index]) : ''
+    remember({ key, value })
+    try {
+      if (value) sessionStorage.setItem(key, value)
+      else sessionStorage.removeItem(key)
+    } catch {}
+  }
+  let value = ''
+  if (key) {
+    if (local?.key === key) value = local.value
+    else
+      try {
+        value = sessionStorage.getItem(key) || ''
+      } catch {}
+  }
+  return [
+    value && view ? view.shares.findIndex((s) => signature(s) === value) : -1,
+    choose,
+  ]
+}
+
+export function OwnShareChoice({
+  shares,
+  own,
+  setOwn,
+  disabled,
+}: {
+  shares: Share[]
+  own: number
+  setOwn: PickShare
+  disabled: boolean
+}) {
+  return (
+    <label className="ownerChoice">
+      Are you paying too?
+      <select
+        aria-label="Are you paying too? Your role in this order"
+        value={own}
+        onChange={(e) => setOwn(Number(e.target.value))}
+        disabled={disabled}
+      >
+        <option value={-1}>Only organizing</option>
+        {shares.map((s, i) => (
+          <option key={i} value={i}>
+            I’m {s.name || 'person ' + (i + 1)} ·{' '}
+            {units(s.amount) ? money(s.amount) + ' USDC' : 'Check amount'}
+          </option>
+        ))}
+      </select>
+      <small>
+        {own >= 0
+          ? 'Pay your share here. Send the other links privately.'
+          : 'Send a separate private link to each payer.'}
+      </small>
+    </label>
+  )
+}
+
+type Draft = {
+  own: number
+  until: number
+  rows: Row[]
+  fee: number
+  custom: boolean
+}
 function readSplit(key: string): Draft | undefined {
   try {
     const d = JSON.parse(sessionStorage.getItem(key) || 'null')
@@ -27,6 +107,7 @@ function readSplit(key: string): Draft | undefined {
     ) {
       return {
         until: d.until,
+        own: Number.isInteger(d.own) && d.rows[d.own] ? d.own : -1,
         fee: d.fee,
         custom: !!d.custom,
         rows: d.rows.map((r: Row, id: number) => ({
@@ -47,7 +128,11 @@ export function Allocation({
   demo,
   disabled,
   submit,
+  own,
+  setOwn,
 }: {
+  own: number
+  setOwn: PickShare
   view: View
   demo: boolean
   disabled: boolean
@@ -75,6 +160,9 @@ export function Allocation({
       expected: correcting ? view.shares[id]?.expected || '' : '',
     }))
   })
+  const [self, identify] = useState(
+    correcting && view.shares.length > 1 ? own : -1,
+  )
   const next = useRef(rows.length)
   const [fee, setFee] = useState(rows[0].id)
   const [custom, toggle] = useState(
@@ -83,7 +171,7 @@ export function Allocation({
   )
   const touched = useRef(false)
   const hasCustom = useRef(custom)
-  const [undo, setUndo] = useState<{ rows: Row[]; fee: number }>()
+  const [undo, setUndo] = useState<{ rows: Row[]; fee: number; self: number }>()
   const [invalidWallet, reject] = useState('')
   const [checking, check] = useState(false)
   const [issue, report] = useState('')
@@ -105,6 +193,7 @@ export function Allocation({
         1000
     const data = {
       until,
+      own: rows.findIndex((r) => r.id === self),
       rows: rows.map(({ name, amount, restricted, expected }) => ({
         name,
         amount,
@@ -117,7 +206,7 @@ export function Allocation({
       sessionStorage.setItem(key, JSON.stringify(data))
     } catch {}
     save(undefined)
-  }, [key, rows, fee, custom])
+  }, [key, rows, fee, custom, self])
   const [attempted, attempt] = useState(false)
   const [showWallet, wallets] = useState(false)
   const equal = divide(view.total, rows.length)
@@ -207,7 +296,13 @@ export function Allocation({
       }
     }
     clear()
-    submit(publicationOrder.map((i) => shares[i]))
+    const ordered = publicationOrder.map((i) => shares[i])
+    if (!demo)
+      setOwn(
+        publicationOrder.findIndex((i) => rows[i].id === self),
+        ordered,
+      )
+    submit(ordered)
   }
   const publicationOrder = [
     rows.findIndex((r) => r.id === fee),
@@ -226,6 +321,7 @@ export function Allocation({
           <button
             className="text violet"
             onClick={() => {
+              identify(saved.own)
               set(saved.rows)
               setFee(saved.fee)
               toggle(saved.custom)
@@ -274,10 +370,9 @@ export function Allocation({
           </button>
         </div>
       </div>
-      <p>
-        Include yourself if you’re paying. Each payer needs their own wallet and
-        a personal invite. Use distinct names or aliases.
-      </p>
+      {demo && (
+        <small>One link per wallet. The seller receives one payment.</small>
+      )}
       {!custom && extra > 0 && (
         <small>
           To make the total exact,{' '}
@@ -334,9 +429,10 @@ export function Allocation({
               disabled={rows.length === 2}
               onClick={() => {
                 touched.current = true
-                setUndo({ rows, fee })
+                setUndo({ rows, fee, self })
                 const rest = rows.filter((x) => x.id !== r.id)
                 set(rest)
+                if (self === r.id) identify(-1)
                 if (fee === r.id) setFee(rest[0].id)
               }}
             >
@@ -358,7 +454,7 @@ export function Allocation({
           className="text violet"
           onClick={() => {
             touched.current = true
-            setUndo({ rows, fee })
+            setUndo({ rows, fee, self })
             set([
               ...rows,
               {
@@ -390,6 +486,7 @@ export function Allocation({
           <button
             className="text violet"
             onClick={() => {
+              identify(undo.self)
               set(undo.rows)
               setFee(undo.fee)
               setUndo(undefined)
@@ -418,7 +515,19 @@ export function Allocation({
           </button>
         </div>
       )}
-      <label>
+      {!demo && (
+        <OwnShareChoice
+          shares={shares}
+          own={rows.findIndex((r) => r.id === self)}
+          setOwn={(i) => {
+            touched.current = true
+            setUndo(undefined)
+            identify(rows[i]?.id ?? -1)
+          }}
+          disabled={disabled || checking}
+        />
+      )}
+      <label className="allocationFee">
         Network fee payer
         <select
           value={fee}
@@ -436,9 +545,8 @@ export function Allocation({
       </label>
       <small>
         {rows.find((r) => r.id === fee)?.name.trim() || 'The selected payer'}{' '}
-        covers up to {decimal(BigInt(rows.length * 100))} XLM separately from
-        any conversion limit. Ask for their agreement. They should avoid other
-        transactions with this wallet while signing.
+        pays up to {decimal(BigInt(rows.length * 100))} XLM in addition to their
+        share. Ask for their agreement.
       </small>
       <details
         open={showWallet}
@@ -498,8 +606,12 @@ export function Allocation({
           </label>
         ))}
       </details>
-      <div className="splitReview">
-        <b>Check the invitation order</b>
+      <details
+        className="splitReview"
+        key={String(hasExpected)}
+        open={hasExpected || undefined}
+      >
+        <summary>Review recipients and amounts</summary>
         <p>
           {view.seller} receives {money(view.total)} test USDC. Closes{' '}
           {new Date(view.expires * 1000).toLocaleString(undefined, {
@@ -514,7 +626,10 @@ export function Allocation({
             return (
               <li key={rows[i].id}>
                 <div>
-                  <b>{share.name || 'Person ' + (i + 1)}</b>
+                  <b>
+                    {share.name || 'Person ' + (i + 1)}
+                    {rows[i].id === self ? ' (you)' : ''}
+                  </b>
                   <strong>
                     {units(share.amount)
                       ? money(share.amount) + ' USDC'
@@ -538,25 +653,31 @@ export function Allocation({
           The fee payer appears first. Edit the fields above to make changes.
           You send the links manually.
         </small>
-      </div>
-      <p>
-        {correcting
-          ? 'Saving revokes all old links and clears every join. Send each person their new link.'
-          : 'Share each link privately. Once everyone joins, start signing while everyone is available.'}
-      </p>
+      </details>
+      {correcting && (
+        <small>Saving clears all joins. Each buyer will need a new link.</small>
+      )}
+      {!demo && !hasExpected && (
+        <small>
+          Names are labels. The first wallet to join claims each unrestricted
+          link.
+        </small>
+      )}
       {issue && <small role="alert">{issue}</small>}
-      <button
-        className="primary"
-        disabled={disabled || checking}
-        onClick={commit}
-      >
-        {checking
-          ? 'Checking addresses…'
-          : correcting
-            ? 'Reset all invites and save'
-            : 'Create private invites'}{' '}
-        <ArrowRight />
-      </button>
+      <div className="publishSplit">
+        <button
+          className="primary"
+          disabled={disabled || checking}
+          onClick={commit}
+        >
+          {checking
+            ? 'Checking addresses…'
+            : correcting
+              ? 'Reset all invites and save'
+              : 'Create private invites'}{' '}
+          <ArrowRight />
+        </button>
+      </div>
     </div>
   )
 }

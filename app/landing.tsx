@@ -20,7 +20,7 @@ const questions = [
   ],
   [
     'Who sends the invitations?',
-    'The seller gives one private setup link to the group leader. The leader assigns shares and sends a different private link or QR code to each buyer. A leader who is paying also opens their own participant link.',
+    'The seller sends a private link to one customer. That customer can pay in full or split the bill. To split, add your name and each friend’s name. Choose Pay my share beside your name and send each friend their own invitation.',
   ],
   [
     'I already have a link. Where do I join?',
@@ -215,23 +215,24 @@ export default function Landing({
               <span>Settle once.</span>
             </h1>
             <p>
-              Two tickets, one booking. Ada pays 4 USDC. Tobi pays the
-              equivalent of 6 USDC in XLM. The seller gets all 10 USDC together.
+              Send one payment link. Your buyer can pay in full or split the
+              cost with friends. They pay in USDC or XLM from separate wallets.
+              You receive the full amount in USDC or nothing.
             </p>
             <div className="heroButtons">
               <a className="primary" data-route="sell" href="#create">
-                Sell a group pass <ArrowRight />
+                Create a payment link <ArrowRight />
               </a>
               <button
                 className="practice"
                 data-route="demo"
                 onClick={() => start(2)}
               >
-                <Play /> Try the demo
+                <Play /> Walk through a sale
               </button>
             </div>
             <p className="inviteHint">
-              Invited? Open your private link.{' '}
+              Invited? Open your private link to see your share.{' '}
               <a data-route="buyer" href="#buyer">
                 Try the buyer demo
               </a>
@@ -250,23 +251,23 @@ export default function Landing({
               <li>
                 <b>The merchant sets the price</b>
                 <p>
-                  Two tickets cost 10 test USDC. The seller gives one group
-                  leader a private setup link for the order.
+                  The seller sends the organizer one link for two tickets
+                  costing 10 test USDC.
                 </p>
               </li>
               <li>
-                <b>The leader splits the bill</b>
+                <b>The organizer assigns the shares</b>
                 <p>
                   Ada takes 4 USDC. Tobi covers the other 6 in XLM and sets his
-                  own spending limit. Each opens a separate invitation.
+                  own spending limit. Each receives a private link.
                 </p>
               </li>
               <li>
                 <b>Each buyer joins, then signs</b>
                 <p>
-                  Joining reserves no funds. When the leader starts signing,
-                  each buyer has up to five minutes to approve. A failed payment
-                  may still cost a network fee.
+                  Joining reserves no funds. Once signing starts, each buyer has
+                  up to five minutes to approve. A failed payment may still cost
+                  a network fee.
                 </p>
               </li>
             </ol>

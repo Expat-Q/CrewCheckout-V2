@@ -156,20 +156,19 @@ export function LeaderShare({
   close: () => void
 }) {
   return (
-    <Dialog title="Invite your group leader" close={close}>
+    <Dialog title="Send the checkout to your customer" close={close}>
       <p>
-        Choose one trusted person to divide {money(total)} USDC and invite the
-        payers. They can include themselves in the split. Anyone with this link
-        can manage the group.
+        Send this to one trusted customer. They can pay {money(total)} USDC or
+        split with friends. Anyone with the link can manage the split.
       </p>
       <PrivateShare
-        name="the group leader"
+        name="your customer"
         text={
-          'Please organize the split for ' +
+          'Your checkout for ' +
           title +
           ' · ' +
           money(total) +
-          ' test USDC. Use this private link to assign shares and send individual invites. Do not forward it.'
+          ' test USDC. Open your private link to pay in full or split with friends. Keep this organizer link private. Each friend gets a different link.'
         }
         url={url}
       />
@@ -227,7 +226,7 @@ export function Invitation({
         ? 'Joined'
         : expected
           ? 'Reserved for ' + short(expected)
-          : 'The first wallet to prove control claims this share.'
+          : 'Send only to ' + name + '. The first wallet to join claims it.'
   return (
     <Dialog
       title={confirm ? 'Replace this invite?' : 'Invite ' + name}
@@ -271,14 +270,10 @@ export function Invitation({
                 Send again using the same link. Copying or sharing does not
                 confirm that a person opened it.
               </small>
-              <a
-                className="primary"
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                I’m {name} · Open my share <ArrowRight />
-              </a>
+              <small>
+                If this is your share, close this window and select your name
+                under “Are you paying too?”
+              </small>
             </>
           ) : (
             <>

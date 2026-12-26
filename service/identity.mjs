@@ -4,9 +4,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk'
 
-const pending = new Map()
+const localPending = new Map()
 const actions = {
   issue: 'Create a merchant invoice',
+  receipt: 'Identify my share on a paid order',
   recover: 'Recover my merchant order',
   unlock: 'Unlock my merchant dashboard',
   history: 'View my merchant orders',
@@ -104,7 +105,7 @@ function context(intent) {
   }
   return lines
 }
-export function challenge(intent, signer, origin) {
+export function challenge(intent, signer, origin, pending = localPending) {
   requireThat(
     validOrigin(origin) &&
       typeof signer === 'string' &&
@@ -136,7 +137,13 @@ export function challenge(intent, signer, origin) {
   pending.set(nonce, { origin, signer, message, expires, fingerprintValue })
   return { nonce, message }
 }
-export function verify(intent, proof, origin, expectedAddress) {
+export function verify(
+  intent,
+  proof,
+  origin,
+  expectedAddress,
+  pending = localPending,
+) {
   const nonce = proof?.nonce
   const record = pending.get(nonce)
   requireThat(record, expired)

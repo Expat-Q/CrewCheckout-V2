@@ -70,3 +70,38 @@
     box-shadow: 0 -9px 12px white;
   }
 }
+.invoiceForm .sellerPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.invoiceForm .termsChoice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #504e66;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.invoiceForm .termsChoice input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: #6248df;
+  margin: 0;
+}
+.templateBtns {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.sellerGrid .invoiceForm {
+  gap: 14px;
+}
+@media (max-width: 480px) {
+  .invoiceForm .sellerPair {
+    grid-template-columns: 1fr;
+  }
+}

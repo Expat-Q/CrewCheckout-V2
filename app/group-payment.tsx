@@ -1,3 +1,4 @@
+import { WalletCheck } from './wallet-check'
 import { useState } from 'react'
 import { ArrowRight, Check, RefreshCw, Wallet } from 'lucide-react'
 import { type View, decimal, units, money, issuer } from './core'
@@ -24,14 +25,17 @@ export function Payment({
   now: number
 }) {
   const mine = view.shares[view.me]
-  const [asset, choose] = useState<Selection['asset']>(() =>
-    demo && location.hash === '#buyer' && view.me === 1 ? 'XLM' : 'USDC',
-  )
-  const [estimate, rate] = useState('')
-  const [cap, max] = useState('')
-  const [until, expires] = useState(0)
+  // This quote is only used in the fictional walkthrough. Testnet users
+  // must request an actual quote and enter their own limit.
+  const sample = demo && view.me === 1
+  const cost = (units(mine.amount) + 1n) / 2n
+  const [asset, choose] = useState<Selection['asset']>(sample ? 'XLM' : 'USDC')
+  const [estimate, rate] = useState(sample ? decimal(cost) : '')
+  const [cap, max] = useState(sample ? decimal(cost + (cost + 2n) / 3n) : '')
+  const [until, expires] = useState(sample ? now + 60 : 0)
   const [error, warn] = useState('')
   const [busy, setBusy] = useState(false)
+  const [funds, report] = useState('Checking wallet…')
   const [consent, agree] = useState('')
   const consentFor = [view.id, view.attempt, addr, view.shares.length].join('/')
   const locked = !!(mine.expected && mine.expected !== addr)
@@ -68,6 +72,22 @@ export function Payment({
   }
   return (
     <>
+      {!demo && view.shares.length > 1 && (
+        <details className="wrongShare">
+          <summary>This isn’t my share</summary>
+          <p>
+            Stop here. Ask the person who invited you to check the order
+            reference {view.reference} and replace the link. Never forward it or
+            sign for someone else.
+          </p>
+          <small>
+            {mine.expected
+              ? 'Only the assigned wallet can claim this share.'
+              : 'Names are labels. The first wallet to prove control claims this share.'}{' '}
+            Verify the organizer privately.
+          </small>
+        </details>
+      )}
       {mine.expected && (
         <div className="box">
           <b>Assigned wallet</b>
@@ -97,9 +117,8 @@ export function Payment({
       {xlm ? (
         <div className="box">
           <p>
-            The seller still receives {money(mine.amount)} USDC from your share.
-            Choose the most XLM you’ll spend to cover it. If the price rises
-            above your limit, the group payment cannot go through.
+            {view.seller} receives {money(mine.amount)} USDC from your share. If
+            the XLM cost exceeds your limit, nobody pays their share.
           </p>
           <button
             className="text violet"
@@ -190,9 +209,20 @@ export function Payment({
         </div>
       ) : (
         <p>
-          Your share sends {money(mine.amount)} test USDC to the seller. Your
-          wallet needs that balance and permission to hold test USDC.
+          Send {money(mine.amount)} test USDC directly to {view.seller}.
         </p>
+      )}
+      {!demo && (
+        <WalletCheck
+          report={report}
+          address={addr}
+          asset={asset}
+          amount={mine.amount}
+          cap={cap}
+          index={view.me}
+          count={view.shares.length}
+          merchant={view.merchant}
+        />
       )}
       <details className="assetInfo">
         <summary>Test asset and network fee details</summary>
@@ -202,16 +232,16 @@ export function Payment({
         </p>
         <code>{issuer}</code>
         <p>
-          Stellar measures fees in stroops. This group’s fee is{' '}
+          Stellar measures fees in stroops. This order’s fee is{' '}
           {view.shares.length * 100} stroops ({fee(view)} XLM). Only{' '}
           {view.shares[0].name} pays it.
         </p>
       </details>
       {feePayer && (
         <p className="feeNote">
-          You also cover the group’s {fee(view)} XLM network fee. A failed
-          transaction can still cost this fee. Avoid other payments from this
-          wallet until the outcome is known.
+          You also cover the {fee(view)} XLM network fee. A failed transaction
+          can still cost this fee. Avoid other payments from this wallet until
+          the outcome is known.
         </p>
       )}
       {!walletNeeded && !demo && (
@@ -228,8 +258,10 @@ export function Payment({
         {demo
           ? 'Practice only. '
           : 'Varial will ask you to sign a message proving wallet control. '}
-        Joining reserves no funds. Return to this link when the leader starts
-        signing. You’ll have up to five minutes.
+        Joining reserves no funds.{' '}
+        {view.shares.length === 1
+          ? 'Review and sign next.'
+          : 'When everyone is ready, you’ll have up to five minutes to sign.'}
       </p>
       {feePayer && !walletNeeded && !demo && (
         <label className="feeConsent">
@@ -248,6 +280,9 @@ export function Payment({
         </small>
       )}
       <div className="payBar">
+        <small className="payTo">
+          {mine.name} → {view.seller} · {money(mine.amount)} USDC
+        </small>
         <small>
           {xlm && units(cap) > 0n
             ? 'At most ' +
@@ -260,6 +295,13 @@ export function Payment({
               ' · ' +
               (feePayer ? 'Plus ' + fee(view) + ' XLM fee' : 'No fee for you')}
         </small>
+        {!demo && !walletNeeded && !invalid && funds && (
+          <small className="checkIssue">
+            {funds === 'Checking wallet…'
+              ? funds
+              : 'Resolve the wallet check above to continue.'}
+          </small>
+        )}
         {xlm && !walletNeeded && invalid && (
           <small>
             {!quoted
@@ -275,7 +317,9 @@ export function Payment({
             disabled ||
             busy ||
             (!walletNeeded &&
-              (invalid || (feePayer && !demo && consent !== consentFor)))
+              (invalid ||
+                (!demo && !!funds) ||
+                (feePayer && !demo && consent !== consentFor)))
           }
           onClick={() =>
             walletNeeded

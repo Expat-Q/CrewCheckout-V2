@@ -3,14 +3,18 @@ import { createGateway, limits } from '../service/gateway.mjs'
 import * as stellar from '../service/stellar.mjs'
 import { pilotLimits } from '../service/pilot-limits.mjs'
 import { GET as quote } from '../app/api/quote/route.ts'
-import { randomBytes } from './crypto.mjs'
+import { POST as readiness } from '../app/api/readiness/route.ts'
+import {
+  sql,
+  now,
+  checkKey,
+  readOrders,
+  snapshot,
+  credentials,
+  budget as sharedBudget,
+} from './storage.mjs'
 import html from 'crew:html'
 const permit = pilotLimits(limits)
-const conflict = () =>
-  Object.assign(Error('Conflict'), {
-    publicMessage: 'The group changed. Refresh and review the latest order.',
-    httpStatus: 409,
-  })
 function json(body, status = 200, extra = {}) {
   return Response.json(body, {
     status,
@@ -21,78 +25,177 @@ function json(body, status = 200, extra = {}) {
     },
   })
 }
-export async function transact(db, data, origin, cookie) {
-  const row = await db
-    .prepare('SELECT version, payload FROM checkout WHERE id=1')
-    .first()
-  const state = row
-    ? JSON.parse(row.payload)
-    : {
-        key: randomBytes(32).toString('hex'),
-        data: {},
-        sessions: [],
-        pending: [],
-      }
-  let version = row?.version || 0,
-    last = row?.payload,
-    aborted = false
-  const sessions = new Map(state.sessions),
-    pending = new Map(state.pending)
-  async function flush() {
-    if (aborted) throw conflict()
-    state.sessions = [...sessions]
-    state.pending = [...pending]
-    const next = JSON.stringify(state)
-    if (next === last) return
-    if (new TextEncoder().encode(next).length > 1750000)
-      throw Error('Pilot storage full')
-    const cmd = version
-      ? db
-          .prepare(
-            'UPDATE checkout SET version=version+1,payload=? WHERE id=1 AND version=?',
-          )
-          .bind(next, version)
-      : db
-          .prepare(
-            'INSERT OR IGNORE INTO checkout(id,version,payload) VALUES(1,1,?)',
-          )
-          .bind(next)
-    aborted = true
-    const r = await cmd.run()
-    if (r.meta.changes !== 1) throw conflict()
-    aborted = false
-    version++
-    last = next
+export async function transact(env, data, origin, cookie) {
+  const db = env.DB
+  await checkKey(env)
+  const auth = await credentials(db, cookie, data.proof)
+  for (let pass = 0; ; pass++) {
+    const state = snapshot(await readOrders(db, data))
+    const sessions = new Map(auth.sessions),
+      pending = new Map(auth.pending)
+    let submitted = false,
+      failure
+    const provider = {
+      ...stellar,
+      async submit(envelope) {
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        submitted = true
+        return stellar.submit(envelope)
+      },
+      async reconcile(o) {
+        // Save the poll lease before asking Horizon for a result.
+        if (failure) throw failure
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        return stellar.reconcile(o)
+      },
+    }
+    const store = createStore(provider, {
+      key: env.CREW_ORDER_KEY,
+      data: state.data,
+    })
+    const run = createGateway(store, Date.now, sessions, pending)
+    let result, error
+    try {
+      result = await run(data, origin, cookie)
+    } catch (e) {
+      error = e
+    }
+    try {
+      if (failure) throw failure
+      await state.flush(db)
+    } catch (e) {
+      if (
+        e.conflict &&
+        !submitted &&
+        pass < 2 &&
+        ['issue', 'join', 'get', 'history', 'sign'].includes(data.action)
+      )
+        continue
+      throw e
+    }
+    if (error) throw error
+    await auth.save(sessions, pending)
+    return result
   }
-  const provider = {
-    ...stellar,
-    async submit(envelope) {
-      await flush()
-      return stellar.submit(envelope)
-    },
+}
+
+export async function sweep(env) {
+  const db = env.DB
+  await checkKey(env)
+  await sql(db, 'DELETE FROM crew_auth WHERE expiry<=?', Date.now()).run()
+  await sql(
+    db,
+    'DELETE FROM crew_budget WHERE minute<?',
+    Math.floor(now() / 60),
+  ).run()
+  const rows = (
+    await sql(
+      db,
+      'SELECT version,payload FROM crew_order WHERE due<=? ORDER BY due LIMIT 12',
+      now(),
+    ).all()
+  ).results
+  let errors = 0
+  for (const row of rows) {
+    const state = snapshot([row])
+    let failure
+    const provider = {
+      ...stellar,
+      async reconcile(o) {
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        return stellar.reconcile(o)
+      },
+    }
+    try {
+      const store = createStore(provider, {
+        key: env.CREW_ORDER_KEY,
+        data: state.data,
+      })
+      const report = await store.sweep()
+      if (failure) throw failure
+      errors += report.errors
+      await state.flush(db)
+    } catch (e) {
+      if (!e.conflict) errors++
+    }
   }
-  const store = createStore(provider, state)
-  const run = createGateway(store, Date.now, sessions, pending)
+  await sql(
+    db,
+    'UPDATE crew_meta SET swept=?,errors=? WHERE id=1',
+    now(),
+    errors,
+  ).run()
+  const { stale } = await sql(
+    db,
+    'SELECT count(*) stale FROM crew_order WHERE stale<=?',
+    now(),
+  ).first()
+  if (stale || errors)
+    console.error('Settlement requires review', { errors, stale })
+  return { examined: rows.length, errors, stale }
+}
+// Opt-in aggregate counters only. Never send checkout data or identifiers.
+function count(env, event, seconds = 0) {
   try {
-    return await run(data, origin, cookie)
-  } finally {
-    await flush()
-  }
+    env.CREW_COUNTS?.writeDataPoint({ blobs: [event], doubles: [1, seconds] })
+  } catch {}
 }
 async function respond(req, env) {
   const url = new URL(req.url)
   if (url.pathname === '/api/health') {
-    const row = await env.DB.prepare(
-      'SELECT version FROM checkout WHERE id=1',
+    const initialized = await checkKey(env)
+    const { swept, errors } = await env.DB.prepare(
+      'SELECT swept,errors FROM crew_meta WHERE id=1',
     ).first()
-    return json({
-      ready: true,
-      storage: 'D1',
-      network: 'Stellar testnet',
-      initialized: !!row,
-    })
+    const { stale } = await sql(
+      env.DB,
+      'SELECT count(*) stale FROM crew_order WHERE stale<=?',
+      now(),
+    ).first()
+    const ready = !!swept && now() - swept <= 180 && !errors && !stale
+    return json(
+      {
+        ready,
+        storage: 'D1',
+        network: 'Stellar testnet',
+        initialized,
+        build: '__CREW_RELEASE_HASH__',
+        lastSweep: swept,
+        recoveryMode:
+          env.CREW_VISIT_SWEEP === '1' ? 'visit-assisted' : 'scheduled',
+        errors,
+        stale,
+      },
+      ready ? 200 : 503,
+    )
   }
-  if (url.pathname === '/api/quote' && req.method === 'GET') return quote(req)
+  if (url.pathname === '/api/readiness' && req.method === 'POST') {
+    if (!(await sharedBudget(env.DB, 'readiness', 120)))
+      return json({ error: 'Try again in a minute.' }, 429)
+    const result = await readiness(req)
+    count(env, result.ok ? 'wallet_ready' : 'wallet_check_failed')
+    return result
+  }
+  if (url.pathname === '/api/quote' && req.method === 'GET') {
+    if (!(await sharedBudget(env.DB, 'quote', 120)))
+      return json({ error: 'Try again in a minute.' }, 429)
+    return quote(req)
+  }
   if (url.pathname === '/api/crew' && req.method === 'POST') {
     const origin = req.headers.get('origin')
     if (
@@ -115,16 +218,30 @@ async function respond(req, env) {
     )
       return json({ error: 'Invalid request.' }, 400)
     const budget = permit(intent.action, req)
-    if (!budget.allowed)
+    if (
+      !budget.allowed ||
+      !(await sharedBudget(env.DB, intent.action, limits[intent.action]))
+    )
       return json({ error: 'Please wait before trying again.' }, 429, {
         'Retry-After': '60',
       })
     const result = await transact(
-      env.DB,
+      env,
       intent,
       origin,
       req.headers.get('cookie') || '',
     )
+    if (
+      ['issue', 'allocate', 'join', 'start', 'sign', 'deliver'].includes(
+        intent.action,
+      )
+    ) {
+      const seconds =
+        intent.action === 'sign' && result.body?.maxTime
+          ? Math.max(0, result.body.maxTime - now())
+          : 0
+      count(env, intent.action, seconds)
+    }
     const answer = json(result.body)
     if (result.cookie) answer.headers.append('Set-Cookie', result.cookie)
     if (budget.cookie) answer.headers.append('Set-Cookie', budget.cookie)
@@ -143,8 +260,29 @@ async function respond(req, env) {
   return new Response('Not found', { status: 404 })
 }
 export default {
-  async fetch(req, env) {
+  async scheduled(event, env) {
+    await sweep(env)
+  },
+  async fetch(req, env, ctx) {
     try {
+      // Sites has no cron binding. Also process due work on private visits.
+      // lastSweep reports an actual sweep, whether visit or cron triggered.
+      if (
+        env.CREW_VISIT_SWEEP === '1' &&
+        req.method === 'GET' &&
+        ['/', '/api/health'].includes(new URL(req.url).pathname)
+      ) {
+        const { swept } =
+          (await env.DB.prepare(
+            'SELECT swept FROM crew_meta WHERE id=1',
+          ).first()) || {}
+        if (!swept || now() - swept >= 60) {
+          const work = sweep(env)
+          if (ctx?.waitUntil && new URL(req.url).pathname === '/')
+            ctx.waitUntil(work)
+          else await work
+        }
+      }
       return await respond(req, env)
     } catch (e) {
       if (!e.publicMessage) console.error('Checkout unavailable', e.name)

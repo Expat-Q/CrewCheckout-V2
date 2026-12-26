@@ -41,7 +41,8 @@ async function horizon(path, { body, missing, snapshotLedger } = {}) {
       method: body ? 'POST' : 'GET',
       body,
       cache: 'no-store',
-      redirect: 'error',
+      // Reject redirects via response.ok without following them. Workers support manual.
+      redirect: 'manual',
       signal: AbortSignal.timeout(body ? 18000 : 11000),
     })
   } catch {}
@@ -151,7 +152,7 @@ async function validateMerchant(merchant, total) {
 
 function validate(view) {
   const { shares, total, merchant } = view
-  check(Array.isArray(shares) && shares.length >= 2 && shares.length <= 5)
+  check(Array.isArray(shares) && shares.length >= 1 && shares.length <= 5)
   check(
     new Set([merchant, ...shares.map((s) => s.address)]).size ===
       shares.length + 1,

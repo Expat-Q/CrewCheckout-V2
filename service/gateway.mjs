@@ -14,6 +14,7 @@ export const limits = Object.freeze({
   unlock: 60,
   history: 60,
   recover: 60,
+  receipt: 60,
   logout: 60,
   allocate: 60,
   start: 60,
@@ -28,8 +29,12 @@ export const limits = Object.freeze({
   deliver: 60,
   retry: 30,
 })
-export function createGateway(store, now = Date.now) {
-  const sessions = new Map()
+export function createGateway(
+  store,
+  now = Date.now,
+  sessions = new Map(),
+  pending,
+) {
   const lifetime = 30 * 60
   return async function run(data, origin, cookie = '') {
     const { proof, ...intent } = data
@@ -40,7 +45,7 @@ export function createGateway(store, now = Date.now) {
       400,
     )
     if (action === 'challenge')
-      return { body: challenge(data.intent, data.signer, origin) }
+      return { body: challenge(data.intent, data.signer, origin, pending) }
     const current = now()
     for (const [key, row] of sessions)
       if (row.expiry <= current) sessions.delete(key)
@@ -73,7 +78,7 @@ export function createGateway(store, now = Date.now) {
         'Use your receiving wallet.',
       )
       const prove = action === 'issue' || owner !== merchant || !!proof
-      if (prove) verify(intent, proof, origin, merchant)
+      if (prove) verify(intent, proof, origin, merchant, pending)
       const body =
         action === 'history'
           ? { orders: store.history(merchant) }
@@ -83,7 +88,7 @@ export function createGateway(store, now = Date.now) {
     const seller = store.owner(id, token)
     if (['unlock', 'cancel', 'deliver', 'retry'].includes(action)) {
       requireThat(seller, 'Only the seller can manage this order.')
-      verify(intent, proof, origin, seller)
+      verify(intent, proof, origin, seller, pending)
       if (action === 'unlock') return response({ ok: true }, seller)
       const view = await store.handle({ id, token, action: 'get' })
       requireThat(
@@ -104,19 +109,40 @@ export function createGateway(store, now = Date.now) {
         401,
       )
     }
+    if (action === 'receipt') {
+      requireThat(
+        typeof intent.address === 'string' && intent.address.length === 56,
+        'Verify the paying wallet.',
+      )
+      verify(intent, proof, origin, intent.address, pending)
+      const view = await store.handle({ action: 'get', id, token })
+      requireThat(
+        view.me === -2 &&
+          view.status === 'settled' &&
+          view.reference === intent.reference &&
+          view.attempt === intent.attempt,
+        'Open the original paid checkout.',
+      )
+      const index = view.shares.findIndex((s) => s.address === intent.address)
+      requireThat(
+        index >= 0,
+        'This wallet did not pay a share. Connect the wallet used for payment.',
+      )
+      return response({ index })
+    }
     if (action === 'leave') {
       requireThat(
         typeof intent.address === 'string' && intent.address.length === 56,
         'Verify your original wallet.',
       )
-      verify(intent, proof, origin, intent.address)
+      verify(intent, proof, origin, intent.address, pending)
     }
     if (action === 'join') {
       requireThat(
         typeof intent.address === 'string' && intent.address.length === 56,
         'Connect your own wallet.',
       )
-      verify(intent, proof, origin, intent.address)
+      verify(intent, proof, origin, intent.address, pending)
       const view = await store.handle({ action: 'get', id, token })
       const index = view.me
       requireThat(

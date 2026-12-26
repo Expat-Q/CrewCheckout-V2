@@ -6,7 +6,11 @@ import { randomBytes } from 'node:crypto'
 export function pilotLimits(budgets, now = Date.now) {
   let minute = -1
   const clients = new Map()
-  const scope = Object.hasOwn(budgets, 'quote') ? 'quote' : 'pilot'
+  const scope = Object.hasOwn(budgets, 'readiness')
+    ? 'readiness'
+    : Object.hasOwn(budgets, 'quote')
+      ? 'quote'
+      : 'pilot'
   let remaining
   return function permit(action, req) {
     const current = Math.floor(now() / 60000)

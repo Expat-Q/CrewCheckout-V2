@@ -6,10 +6,10 @@ Start from the downloaded project folder. No credentials, extensions or real fun
 | --- | --- | --- |
 | 0–20 s | Open [the evidence viewer](judge/Proof.html). | Two different accounts pay one seller. Tobi spends 2.8825897 XLM below his cap of 4. Merchant ends with 10 test USDC. |
 | 20–45 s | Choose **See the separate failure**. | Three operations with self-issued CREWUSD failed together. A buyer kept 20 and the seller received zero. Fees still applied. |
-| 45–75 s | Open [the practice checkout](judge/CrewCheckout.html). Select **Try the buyer demo**, **Get sample quote**, then **Simulate a price above my limit**. | Tobi is short 0.1 XLM. The join button is disabled. This is a local simulation. |
+| 45–75 s | Open [the practice checkout](judge/CrewCheckout.html). Select **Try the buyer demo** and then **Simulate a price above my limit**. | Tobi is short 0.1 XLM. The join button is disabled. This is a local simulation. |
 | 75–90 s | Switch to **Pay in USDC** or increase the sample limit. | The price warning clears. The demo uses fictional funds. No payment is sent. |
 
-**Watch the product** in the [captioned film](judge/CrewCheckout-Demo.mp4). Jump to 00:25 for invitations, 00:53 for separate signatures, 01:07 for settlement, 01:30 for the failure and 01:43 for how it works. [Transcript](docs/DEMO-SCRIPT.md) · [Thumbnail](judge/Thumbnail.jpg).
+**Follow a single order** in the [captioned walkthrough](judge/CrewCheckout-Demo.mp4). The first minute shows a local simulation. The final screens show two separate Testnet records. [Transcript](docs/DEMO-SCRIPT.md) · [Latest six browser results](docs/RELEASE-REVIEW.md).
 
 ## Check independently in five minutes
 
@@ -34,7 +34,7 @@ npm run test:edge
 npm run pilot
 ```
 
-Expect 62 passing tests, a successful Next build, and a Worker test which deliberately logs a simulated timeout before reporting success. Visit [the app](http://127.0.0.1:3000) and [health](http://127.0.0.1:3000/api/health). Stop the pilot with Ctrl+C. To regenerate the single-file simulation, run `npm run preview` and open the generated `CrewCheckout-Preview.html`.
+Expect 63 passing tests, a successful Next build, and a Worker test which deliberately logs a simulated timeout before reporting success. Visit [the app](http://127.0.0.1:3000) and [health](http://127.0.0.1:3000/api/health). Stop the pilot with Ctrl+C. To regenerate the single-file simulation, run `npm run preview` and open the generated `CrewCheckout-Preview.html`.
 
 ### Optional browser tests
 

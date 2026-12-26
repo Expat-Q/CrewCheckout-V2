@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { type Connect } from './checkout'
 import { type View, money, units } from './core'
+import { WalletCheck, checkFunds } from './wallet-check'
 import { authorized } from './identity'
 import { Coin, Pass, Dialog } from './ui'
 
@@ -21,13 +22,13 @@ const terms = [
   [
     'delivery',
     'Delivery promise',
-    'Send tickets by email within 1 hour of payment',
+    'Email confirmation within one hour of payment',
   ],
   ['support', 'Support contact', 'e.g. tickets@example.org or a phone number'],
   [
     'policy',
     'Hold, cancellation and refunds',
-    'Seats held until expiry. Full refund if we cancel.',
+    'Full refund if we cancel the order.',
   ],
 ] as const
 function today(offset = 0) {
@@ -136,6 +137,28 @@ export default function Seller({
   const [review, confirm] = useState(''),
     [error, err] = useState(''),
     [busy, wait] = useState(false)
+  const [saveTerms, save] = useState(false)
+  const defaultsKey = 'crew-defaults-v1'
+  const [defaults, reuse] = useState<Partial<Fields>>(() => {
+    if (!offline)
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(defaultsKey) || 'null')
+        if (
+          stored?.until > Date.now() &&
+          terms.every(
+            ([name]) =>
+              typeof stored[name] === 'string' && stored[name].length <= 120,
+          )
+        )
+          return {
+            delivery: stored.delivery,
+            support: stored.support,
+            policy: stored.policy,
+          }
+        sessionStorage.removeItem(defaultsKey)
+      } catch {}
+    return {}
+  })
   const [request, remember] = useState(requestKey)
   const { title, total, minutes, reference, seller } = data
   const [attempted, attempt] = useState(false)
@@ -149,19 +172,18 @@ export default function Seller({
   const problems: Partial<Record<keyof Fields, string>> = {}
   if (!seller.trim())
     problems.seller = 'Enter the name your buyers will recognize.'
-  if (!title.trim()) problems.title = 'Describe the group booking.'
-  if (!reference.trim()) problems.reference = 'Use your unique booking ID.'
+  if (!title.trim()) problems.title = 'Describe what you’re selling.'
+  if (!reference.trim()) problems.reference = 'Use your unique order ID.'
   if (units(total) < 2n)
     problems.total =
       'Use at least 0.0000002 USDC and up to seven decimal places. Use a decimal point.'
   if (
-    !eventDate ||
-    eventDate < today() ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
+    eventDate &&
+    (eventDate < today() || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate))
   )
     problems.eventDate = 'Choose today or a future date.'
-  if (!/^[1-9]\d{0,2}$/.test(quantity))
-    problems.quantity = 'Enter 1 to 999 tickets.'
+  if (quantity && !/^[1-9]\d{0,2}$/.test(quantity))
+    problems.quantity = 'Enter a quantity from 1 to 999.'
   for (const [key] of terms)
     if (!data[key]?.trim())
       problems[key] = 'Provide this information for your buyers.'
@@ -221,7 +243,19 @@ export default function Seller({
     wait(true)
     try {
       const receiver = addr || (await connect())
-      if (receiver) confirm(receiver)
+      if (receiver) {
+        const issue = await checkFunds(
+          { address: receiver, amount: total, asset: 'receive' },
+          AbortSignal.timeout(15000),
+        )
+        if (issue) {
+          err(issue)
+          return
+        }
+        confirm(receiver)
+      }
+    } catch {
+      err('Could not check your receiving wallet. Reconnect and retry.')
     } finally {
       wait(false)
     }
@@ -272,6 +306,18 @@ export default function Seller({
         review,
       )
       discard()
+      if (saveTerms)
+        try {
+          sessionStorage.setItem(
+            defaultsKey,
+            JSON.stringify({
+              delivery,
+              support,
+              policy,
+              until: Date.now() + 3600000,
+            }),
+          )
+        } catch {}
       onIssue(result)
     } catch (e) {
       err((e as Error).message)
@@ -286,11 +332,27 @@ export default function Seller({
         <div className="eyebrow">
           {offline ? 'Seller demo' : 'Seller workspace'}
         </div>
-        <h1>Create a group order</h1>
-        <p>Set one price. Your buyer will split it with their group.</p>
+        <h1>Create a payment link</h1>
+        <p>
+          Set the price, then send one private link to your customer. They can
+          pay in full or split with friends.
+        </p>
       </div>
       <div className="grid sellerGrid">
-        <form className="card editor invoiceForm" onSubmit={open} noValidate>
+        <form
+          className="card editor invoiceForm"
+          onSubmit={open}
+          inert={busy}
+          noValidate
+        >
+          {!offline && (
+            <WalletCheck
+              connect={connect}
+              asset="receive"
+              address={addr}
+              amount={total}
+            />
+          )}
           {saved && (
             <div className="box">
               <b>Unfinished order from this tab</b>
@@ -319,19 +381,35 @@ export default function Seller({
               </div>
             </div>
           )}
-          <label>
-            Seller name
-            <input
-              required
-              autoComplete="off"
-              {...attrs('seller')}
-              maxLength={80}
-              value={seller}
-              placeholder="e.g. Courtyard Live"
-              onChange={(e) => update({ seller: e.target.value })}
-            />
-            {hint('seller')}
-          </label>
+          <div className="sellerPair">
+            <label>
+              Seller name
+              <input
+                required
+                autoComplete="off"
+                {...attrs('seller')}
+                maxLength={80}
+                value={seller}
+                placeholder="e.g. Courtyard Live"
+                onChange={(e) => update({ seller: e.target.value })}
+              />
+              {hint('seller')}
+            </label>
+            <label>
+              Order reference
+              <input
+                required
+                {...attrs('reference')}
+                maxLength={64}
+                value={reference}
+                autoComplete="off"
+                placeholder="e.g. CS-1042"
+                onChange={(e) => update({ reference: e.target.value })}
+              />
+              <small>Same ID and details reopen that order.</small>
+              {hint('reference')}
+            </label>
+          </div>{' '}
           <label>
             What are you selling?
             <input
@@ -344,23 +422,6 @@ export default function Seller({
               onChange={(e) => update({ title: e.target.value })}
             />
             {hint('title')}
-          </label>
-          <label>
-            Order reference
-            <input
-              required
-              {...attrs('reference')}
-              maxLength={64}
-              value={reference}
-              autoComplete="off"
-              placeholder="e.g. CS-1042"
-              onChange={(e) => update({ reference: e.target.value })}
-            />
-            <small>
-              Use your booking ID. Reusing a reference opens the existing order
-              if the details match.
-            </small>
-            {hint('reference')}
           </label>
           <div className="pair">
             <label>
@@ -399,19 +460,11 @@ export default function Seller({
               </div>
             </label>
           </div>
-          <div className="invoiceSection">
-            <b>Ticket details</b>
-            <small>
-              Buyers see these terms before signing. You handle inventory,
-              delivery and any refunds manually.
-            </small>
-          </div>
           <div className="invoiceDates">
             <label>
-              Event date
+              Event date (optional)
               <input
                 {...attrs('eventDate')}
-                required
                 min={today()}
                 type="date"
                 value={eventDate}
@@ -420,10 +473,9 @@ export default function Seller({
               {hint('eventDate')}
             </label>
             <label>
-              Tickets
+              Quantity (optional)
               <input
                 {...attrs('quantity')}
-                required
                 inputMode="numeric"
                 value={quantity}
                 placeholder="2"
@@ -433,6 +485,35 @@ export default function Seller({
               {hint('quantity')}
             </label>
           </div>
+          <div className="invoiceSection">
+            <b>Delivery and support</b>
+            <small>
+              Buyers see these terms. You handle delivery and refunds.
+            </small>
+            {defaults.delivery && (
+              <div className="templateBtns">
+                <button
+                  className="text violet"
+                  type="button"
+                  onClick={() => update(defaults)}
+                >
+                  Use previous terms
+                </button>
+                <button
+                  className="text"
+                  type="button"
+                  onClick={() => {
+                    reuse({})
+                    try {
+                      sessionStorage.removeItem(defaultsKey)
+                    } catch {}
+                  }}
+                >
+                  Forget terms
+                </button>
+              </div>
+            )}
+          </div>{' '}
           {terms.map(([key, label, example]) => (
             <label key={key}>
               {label}
@@ -449,27 +530,21 @@ export default function Seller({
             </label>
           ))}
           {!offline && (
-            <div className="invoiceReady">
-              <b>Before you connect</b>
-              <ul>
-                <li>Use a single-signer Varial wallet on Stellar Testnet.</li>
-                <li>
-                  Check your USDC trustline. This lets your wallet hold test
-                  USDC and must have room for the full price.
-                </li>
-                <li>
-                  Buyers join first and return to sign together before the
-                  shorter signing deadline. No funds are reserved. One buyer
-                  covers the network fee, even if an included payment fails.
-                </li>
-              </ul>
-            </div>
+            <label className="termsChoice">
+              <input
+                type="checkbox"
+                checked={saveTerms}
+                onChange={(e) => save(e.target.checked)}
+              />
+              Keep these three terms in this tab for one hour to reuse on
+              another order.
+            </label>
           )}
           {!review && error && <div role="alert">{error}</div>}
           <div className="issueFooter">
             <button className="primary" disabled={busy}>
               {busy
-                ? 'Connecting…'
+                ? 'Checking wallet…'
                 : offline || addr
                   ? 'Review order'
                   : 'Connect & review'}
@@ -478,7 +553,7 @@ export default function Seller({
             <small>
               {offline
                 ? 'Practice only. No links or payments leave this browser.'
-                : 'Your receiving wallet must accept test USDC on Stellar.'}
+                : 'Your draft stays in this tab for one hour.'}
             </small>
           </div>
         </form>
@@ -495,7 +570,7 @@ export default function Seller({
             </div>
           ) : (
             <Pass
-              title={title.trim() || 'Your group order'}
+              title={title.trim() || 'Your order'}
               shares={[]}
               mini
               total={total}
@@ -509,10 +584,10 @@ export default function Seller({
           <div className="note">
             <UsersRound />
             <div>
-              <b>One link for the group leader</b>
+              <b>What happens next?</b>
               <p>
-                The leader assigns two to five shares and privately invites each
-                buyer. The leader may also pay a share.
+                Send the link to one customer. They choose how to pay and invite
+                friends if needed. Track the same order in My orders.
               </p>
             </div>
           </div>
@@ -521,9 +596,8 @@ export default function Seller({
             <div>
               <b>Payment and delivery are separate</b>
               <p>
-                A payment request is not a ticket. Wait for confirmed payment
-                before releasing tickets. CrewCheckout doesn’t hold inventory or
-                deliver passes.
+                Wait for confirmed payment before fulfilling the order. You
+                handle delivery and any refunds.
               </p>
             </div>
           </div>
@@ -553,7 +627,9 @@ export default function Seller({
           </div>
           <div>
             <b>
-              {quantity} {quantity === '1' ? 'ticket' : 'tickets'} · {eventDate}
+              {[quantity && 'Quantity ' + quantity, eventDate]
+                .filter(Boolean)
+                .join(' · ')}
             </b>
             <dl className="invoiceReview">
               {terms.map(([key, label]) => (
@@ -567,17 +643,17 @@ export default function Seller({
           <div className="handoffReview">
             <b>Who pays and who sends invitations?</b>
             <p>
-              You share one setup link privately. The leader splits the total,
-              chooses a buyer to cover the network fee, optionally restricts
-              each share to a wallet and sends invitations manually. No buyers
-              are assigned yet.
+              Send one link to your customer. They can pay the total or set up a
+              split and invite each friend privately. You’ll see payment
+              progress here. One buyer covers the network fee. Funds are not
+              reserved before signing.
             </p>
           </div>
           <div className="note">
             <ShieldCheck />
             <p>
               {offline
-                ? 'Next, open the group leader’s view to split the order.'
+                ? 'Next, follow your link as the customer in this demo.'
                 : 'Confirm this exact address. Sign a message to prove wallet control. Your display name is self-reported. No funds move during setup.'}
             </p>
           </div>

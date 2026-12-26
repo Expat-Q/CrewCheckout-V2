@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -75,33 +76,13 @@ await build({
                 /  if \(file !== ':memory:'\)[\s\S]*?const db =/,
                 '  const db =',
               )
-          if (path.endsWith('/identity.mjs'))
-            s = s
-              .replace('const pending = new Map()', '')
-              .replace(
-                'challenge(intent, signer, origin)',
-                'challenge(intent, signer, origin,pending)',
-              )
-              .replace(
-                'verify(intent, proof, origin, expectedAddress)',
-                'verify(intent, proof, origin, expectedAddress,pending)',
-              )
-          if (path.endsWith('/gateway.mjs'))
-            s = s
-              .replace(
-                'now = Date.now) {',
-                'now = Date.now,sessions,pending) {',
-              )
-              .replace('const sessions = new Map()', '')
-              .replace('data.signer, origin)', 'data.signer, origin,pending)')
-              .replace(
-                /verify\(intent, proof, origin, ([\w.]+)\)/g,
-                'verify(intent, proof, origin, $1,pending)',
-              )
           return { contents: s }
         })
       },
     },
   ],
 })
-console.log(file, readFileSync(file).length)
+const built = readFileSync(file, 'utf8')
+const release = createHash('sha256').update(built).digest('hex').slice(0, 16)
+writeFileSync(file, built.replaceAll('__CREW_RELEASE_HASH__', release))
+console.log(file, readFileSync(file).length, release)

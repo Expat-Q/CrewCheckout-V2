@@ -1,5 +1,5 @@
 import { rememberConsent } from './consent'
-import { call, net, wallet } from './core'
+import { call, net, wallet, walletPrompt } from './core'
 
 async function fingerprint(intent: Record<string, unknown>) {
   const values = Object.keys(intent)
@@ -42,10 +42,9 @@ export async function authorized(
     throw Error(
       'Wallet approval request changed. Refresh the checkout before continuing.',
     )
-  const result = await current.api.signMessage(message, {
-    address,
-    networkPassphrase: net,
-  })
+  const result = await walletPrompt(
+    current.api.signMessage(message, { address, networkPassphrase: net }),
+  )
   if (
     result.error ||
     !result.signedMessage ||

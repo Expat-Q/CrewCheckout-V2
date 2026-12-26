@@ -550,3 +550,31 @@ test('Signing requires a usable 90 seconds even after network checks', async (t)
   await assert.rejects(call(leader, 'start', { revision }), /90 seconds/)
   assert.equal((await call(leader)).hash, undefined)
 })
+
+test('Full payment needs one exact share and payer signature. A timeout stays pending', async (t) => {
+  const x = pilot(t)
+  const { call, leader, admin, claim } = await x.start()
+  for (const shares of [[], [{ name: 'Buyer', amount: '9' }]]) {
+    await assert.rejects(call(leader, 'allocate', { shares }))
+  }
+  const {
+    invites: [payer],
+  } = await call(leader, 'allocate', {
+    shares: [{ name: 'Buyer', amount: '10' }],
+  })
+  await assert.rejects(claim(leader, x.a))
+  const { revision } = await claim(payer, x.a)
+  await assert.rejects(call(payer, 'start', { revision }))
+  await call(leader, 'start', { revision })
+  const view = await call(payer)
+  const tx = TransactionBuilder.fromXDR(view.unsigned, Networks.TESTNET)
+  assert.equal(tx.operations.length, 1)
+  assert.equal(tx.operations[0].amount, '10.0000000')
+  assert.equal(tx.fee, '100')
+  tx.sign(x.a)
+  const signed = tx.toXDR()
+  await call(payer, 'sign', { signed })
+  assert.equal((await call(admin)).status, 'pending')
+  await assert.rejects(call(payer, 'sign', { signed }))
+  assert.equal(x.provider.submits, 1)
+})

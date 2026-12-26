@@ -18,13 +18,15 @@ This approach suits a group that can approve together. The seller avoids accepti
 
 ## What worked on Stellar
 
-In the filmed checkout, Ada paid 4 test USDC. Tobi spent 2.8825897 test XLM under a 4 XLM cap to deliver 6 test USDC. The merchant balance rose from 0 to 10 test USDC. Both receipt downloads passed verification.
+In the archived Testnet checkout shown at the end of the practice walkthrough, Ada paid 4 test USDC. Tobi spent 2.8825897 test XLM under a 4 XLM cap to deliver 6 test USDC. The merchant balance rose from 0 to 10 test USDC. Both receipt downloads passed verification.
 
 In a separate three-payer experiment with self-issued CREWUSD, a conversion needed 16 XLM against a limit of 13. All three transfers rolled back. The merchant received zero and the fee was 300 stroops.
 
 - [Successful transaction and both operations](https://horizon-testnet.stellar.org/transactions/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4/operations)
 - [Failed transaction](https://horizon-testnet.stellar.org/transactions/6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0)
 - [Proof manifest and account setup](docs/PROOF.md) · [Technical design](docs/ARCHITECTURE.md)
+
+Six additional browser runs covered one to five payers and the paying organizer. A separate low-cap test verified rollback with test USDC. [Release checks and transaction links](docs/RELEASE-REVIEW.md).
 
 ## What is still open
 

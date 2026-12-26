@@ -19,4 +19,6 @@ server=$!
 sleep 2
 kill -0 "$server"
 node "$root/scripts/offline/walk.mjs" "$port"
+node "$root/scripts/offline/walk.mjs" "$port" --solo
+node "$root/scripts/offline/walk.mjs" "$port" --organizer
 node "$root/scripts/offline/links.mjs" "$port"

@@ -395,3 +395,179 @@
     font-size: 12px;
   }
 }
+.crewSpace .checkoutSteps {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.crewSpace .handoff {
+  background: #f4f1ff;
+  border-radius: 16px;
+  padding: 16px 18px;
+  color: #392479;
+  display: grid;
+  gap: 6px;
+}
+.crewSpace .handoff p {
+  margin: 0;
+  color: #504866;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.crewSpace .handoff button {
+  justify-self: start;
+  white-space: normal;
+  text-align: left;
+}
+.crewSpace .paymentChoice {
+  display: grid;
+  gap: 12px;
+}
+.crewSpace .actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 540px) {
+  .crewSpace .checkoutSteps li {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .crewSpace .checkoutSteps {
+    gap: 4px;
+  }
+  .crewSpace .member {
+    flex-wrap: wrap;
+  }
+  .crewSpace .member .actions {
+    width: 100%;
+  }
+}
+.crewSpace .walkLabel {
+  color: #605978;
+  font-size: 13px;
+  font-weight: 600;
+}
+.crewSpace .exploreDemo {
+  font-size: 13px;
+  color: #51446a;
+  margin-top: 14px;
+}
+.crewSpace .exploreDemo select {
+  margin-top: 10px;
+  width: 100%;
+}
+.crewSpace .stub > small {
+  display: block;
+  margin-bottom: 5px;
+}
+.crewSpace .paymentChoice {
+  grid-template-columns: 1.2fr 1fr;
+}
+.crewSpace .paymentChoice small {
+  grid-column: 1/-1;
+}
+.crewSpace .paymentChoice button {
+  width: 100%;
+  margin: 0;
+}
+@media (max-width: 550px) {
+  .crewSpace .paymentChoice {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Keep each person's funding choice next to the amount it covers. */
+.crewSpace .room .ownerChoice,
+.crewSpace .room .allocationFee {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  margin: 0;
+}
+.crewSpace .room .ownerChoice select,
+.crewSpace .room .allocationFee select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.crewSpace .ownerChoice small {
+  font-weight: 400;
+}
+.crewSpace .room .ownerChoice select {
+  border-color: #b8a8f4;
+}
+.crewSpace .room .allocation {
+  gap: 10px;
+}
+.crewSpace .room .allocation .splitReview {
+  margin: 0;
+}
+.crewSpace .room .allocation .splitReview > summary {
+  overflow-wrap: anywhere;
+}
+.crewSpace .room .payTo,
+.crewSpace .room .wrongShare {
+  overflow-wrap: anywhere;
+}
+.crewSpace .room .wrongShare p {
+  margin-top: 0;
+}
+.crewSpace .room .payBar .payTo {
+  color: #4f368f;
+}
+.crewSpace .room .publishSplit button {
+  width: 100%;
+}
+@media (max-width: 650px) {
+  .crewSpace .room .payBar {
+    gap: 4px;
+  }
+  .crewSpace .room .payBar .payTo {
+    /* A long title must not turn the sticky footer into a full-screen overlay. */
+    max-height: 4em;
+    overflow: auto;
+  }
+  .crewSpace .room :is(input, button, select, [role='alert']) {
+    scroll-margin-bottom: 170px;
+  }
+}
+
+.crewSpace .handoff .nextInvite {
+  margin: 10px 0 0;
+  width: 100%;
+  color: white;
+}
+.crewSpace .room :focus-visible {
+  outline: 3px solid #5944c8;
+  outline-offset: 3px;
+}
+@media (max-width: 650px) {
+  .guidedSale .groupTop {
+    margin: 6px 0 10px;
+  }
+  .guidedSale .room section.card {
+    gap: 11px;
+  }
+  .guidedSale .room .handoff {
+    padding: 11px 12px;
+  }
+  .guidedSale .room .groupSummary {
+    padding: 10px 12px;
+  }
+  .guidedSale .room .groupSummary .price {
+    font-size: 26px;
+  }
+  .guidedSale .room .groupSummary > div:last-child {
+    padding-top: 6px;
+    margin-top: 6px;
+  }
+  .crewSpace .room .payBar:focus-within {
+    scroll-margin-bottom: 0;
+  }
+  .crewSpace .room :is(input, button, summary, select) {
+    scroll-margin-block: 70px 182px;
+  }
+}
+@media (max-height: 600px), (max-width: 340px) {
+  .crewSpace .room .payBar {
+    position: static;
+  }
+}
