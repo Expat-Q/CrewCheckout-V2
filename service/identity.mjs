@@ -8,6 +8,8 @@ const localPending = new Map()
 const actions = {
   issue: 'Create a merchant invoice',
   receipt: 'Identify my share on a paid order',
+  archive: 'Archive my closed order',
+  unarchive: 'Return my archived order to history',
   recover: 'Recover my merchant order',
   unlock: 'Unlock my merchant dashboard',
   history: 'View my merchant orders',

@@ -60,3 +60,22 @@
   white-space: normal;
   text-align: left;
 }
+.walletReadiness .walletAction {
+  margin: 10px 0 4px;
+  padding-top: 10px;
+  border-top: 1px solid #ded9f8;
+}
+.walletReadiness .walletAction p {
+  margin: 6px 0 10px;
+  color: #50496b;
+  font-size: 14px;
+}
+.walletReadiness .walletAction button.primary {
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.walletReadiness .walletAction [role='alert'] {
+  margin-top: 10px;
+}

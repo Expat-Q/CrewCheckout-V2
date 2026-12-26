@@ -57,10 +57,20 @@ try {
   console.log('320 px width', width)
   assert.equal(width, 320)
   await p.getByText(/Extension unavailable/).waitFor()
+  const ref = await p.locator('[name=reference]').inputValue()
+  assert.match(ref, /^CC-[A-F0-9]{12}$/)
   await p.locator('[name=seller]').fill('Tester')
   await p.reload()
   await p.getByRole('button', { name: 'Restore' }).click()
   assert.equal(await p.locator('[name=seller]').inputValue(), 'Tester')
+  assert.equal(await p.locator('[name=reference]').inputValue(), ref)
+  assert.equal(
+    await p.locator('details.sellerExtras').evaluate((d) => d.open),
+    false,
+  )
+  await p.locator('details.sellerExtras summary').click()
+  await p.locator('[name=quantity]').fill('0')
+  await p.locator('details.sellerExtras summary').click()
   console.log('Missing wallet and draft recovery passed')
   await p.evaluate(
     ({ one, two }) => {
@@ -103,12 +113,8 @@ try {
   await p.getByText(/Test USDC enabled/).waitFor()
   console.log('Wrong network, rejection and retry passed')
   for (const [key, value] of Object.entries({
-    reference: 'CS1',
     title: 'Two tix',
     total: '950',
-    delivery: 'email',
-    support: 'help@demo.org',
-    policy: 'No refunds',
   }))
     await p.locator('[name=' + key + ']').fill(value)
   await p.getByText(/cannot receive/).waitFor()
@@ -126,6 +132,19 @@ try {
     'Changed account invalidated on focus. Reconnected with form intact.',
   )
   await click('Review order')
+  await p.getByText('Enter a quantity from 1 to 999.').waitFor()
+  assert.equal(
+    await p.locator('details.sellerExtras').evaluate((d) => d.open),
+    true,
+  )
+  await p.locator('[name=quantity]').fill('')
+  await p.locator('[name=reference]').fill('')
+  await p.locator('details.sellerExtras summary').click()
+  await click('Review order')
+  assert.match(await p.locator('dialog').innerText(), /CC-[A-F0-9]{12}/)
+  assert.equal(await p.locator('dialog .invoiceReview dt').count(), 0)
+  console.log('Optional fields, hidden validation and auto reference passed')
+
   await p.evaluate(
     (address) => (window.account = address),
     Keypair.random().publicKey(),

@@ -1,3 +1,4 @@
+import { retention } from '../service/retention.mjs'
 import { createHash } from './crypto.mjs'
 
 export const digest = (value) =>
@@ -66,8 +67,13 @@ export async function readOrders(db, intent) {
       return (
         await sql(
           db,
-          'SELECT version,payload FROM crew_order WHERE merchant=? ORDER BY rowid DESC LIMIT 30',
+          "SELECT version,payload FROM crew_order WHERE merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
           merchant,
+          Number.isSafeInteger(intent.offset) &&
+            intent.offset >= 0 &&
+            intent.offset <= 1000000
+            ? intent.offset
+            : 0,
         ).all()
       ).results.reverse()
     if (typeof reference !== 'string') return []
@@ -100,7 +106,7 @@ export async function writeOrder(db, data, version) {
     ? nextPoll
     : ['open', 'allocating', 'signing'].includes(o.status)
       ? (o.maxTime ?? o.expires)
-      : null
+      : (retention(o)?.at ?? null)
   const stale = checking ? (o.reviewSince ?? o.maxTime) + 600 : null
   const args = [JSON.stringify(data), activeSource, due, stale, now(), id]
   try {

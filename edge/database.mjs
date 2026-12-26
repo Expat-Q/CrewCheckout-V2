@@ -51,6 +51,14 @@ export class DatabaseSync {
   }
   prepare(sql) {
     const db = this.data
+    if (
+      normalize(sql).startsWith(
+        'select id from crew where hash is null and json_extract(body,',
+      )
+    )
+      return {
+        all: () => db.crew.filter((r) => !r.hash).map((r) => ({ id: r.id })),
+      }
     switch (normalize(sql)) {
       case 'select * from crew where id=?':
         return { get: (id) => match(db.crew, (r) => r.id === id) }
@@ -98,12 +106,22 @@ export class DatabaseSync {
               .length,
           }),
         }
-      case 'select c.* from crew c join crew_orders m on c.id=m.id where m.merchant=? order by m.rowid desc limit 30':
+      case "update crew_orders set terms='purged' where id=?":
         return {
-          all: (merchant) =>
+          run(id) {
+            const i = db.orders.findIndex((r) => r.id === id)
+            if (i < 0) throw Error('Missing order')
+            db.orders[i] = { ...db.orders[i], terms: 'purged' }
+            return insert
+          },
+        }
+      case "select c.* from crew c join crew_orders m on c.id=m.id where m.merchant=? and m.terms!='purged' order by m.rowid desc limit ? offset ?":
+        return {
+          // D1 already selected the requested page in reverse rowid order.
+          all: (merchant, limit) =>
             db.orders
-              .filter((r) => r.merchant === merchant)
-              .slice(-30)
+              .filter((r) => r.merchant === merchant && r.terms !== 'purged')
+              .slice(-limit)
               .reverse()
               .map(({ id }) => match(db.crew, (r) => r.id === id)),
         }

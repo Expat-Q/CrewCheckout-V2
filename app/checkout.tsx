@@ -1,8 +1,20 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { Wallet, ArrowRight, RefreshCw, CircleHelp } from 'lucide-react'
+import { useEffect, useState, useRef } from 'react'
+import {
+  Wallet,
+  ArrowRight,
+  RefreshCw,
+  CircleHelp,
+  Plus,
+  Search,
+  Link2,
+  Copy,
+  Archive,
+  ArchiveRestore,
+} from 'lucide-react'
 import { Logo, Dialog, Records } from './ui'
 import { wallet, call, short, money, divide, type View } from './core'
+import { LeaderShare } from './invites'
 import { authorized } from './identity'
 import Landing from './landing'
 import Room from './room'
@@ -26,6 +38,7 @@ type Order = Pick<
   | 'expires'
   | 'attempt'
 > & {
+  archived?: boolean
   paid: string
   count: number
   joined: number
@@ -57,30 +70,189 @@ function status(o: Order) {
     )[o.status] || o.status
   )
 }
-function History({ addr, connect }: { addr: string; connect: Connect }) {
-  const [listed, showOwner] = useState('')
-  const [list, set] = useState<Order[]>(),
-    [reference, type] = useState(''),
+function History({
+  addr,
+  connect,
+  duplicate,
+}: {
+  addr: string
+  connect: Connect
+  duplicate: (d: Fields) => void
+}) {
+  const [listed, owner] = useState(''),
+    [orders, set] = useState<Order[]>([]),
+    [query, search] = useState(''),
+    [filter, choose] = useState('All'),
     [busy, wait] = useState(false),
-    [error, err] = useState('')
-  async function load(ref?: string) {
+    [failure, err] = useState(''),
+    [notice, say] = useState(''),
+    [more, hasMore] = useState(false),
+    [invite, show] = useState<{ url: string; title: string; total: string }>()
+  const visible = !!addr && listed === addr
+  const [offset, page] = useState(0)
+  const inFlight = useRef(false)
+  const current = useRef(addr)
+  current.current = addr
+  const report = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (failure) report.current?.scrollIntoView({ block: 'nearest' })
+  }, [failure])
+  useEffect(() => {
+    if (!addr || addr !== listed) {
+      show(undefined)
+      if (listed) {
+        owner('')
+        set([])
+        search('')
+        choose('All')
+      }
+    }
+  }, [addr, listed])
+  async function perform(work: () => Promise<void>) {
+    if (inFlight.current) return
+    inFlight.current = true
     wait(true)
     err('')
+    say('')
     try {
-      const merchant = addr || (await connect())
-      if (!merchant) return
-      const action = ref ? 'recover' : 'history',
-        payload = ref ? { merchant, reference: ref.trim() } : { merchant }
-      const result = await authorized(action, payload, merchant)
-      if (ref) openOrder(result)
-      else {
-        showOwner(merchant)
-        set(result.orders)
-      }
+      await work()
     } catch (e) {
       err((e as Error).message)
     } finally {
       wait(false)
+      inFlight.current = false
+    }
+  }
+  async function load(mode: 'verify' | 'session' | 'more' | 'refresh') {
+    const merchant = addr || (await connect())
+    if (!merchant) return
+    const payload = { merchant, offset: mode === 'more' ? offset : 0 }
+    const result =
+      mode === 'verify'
+        ? await authorized('history', payload, merchant)
+        : await call('history', payload)
+    if (current.current && current.current !== merchant) return
+    owner(merchant)
+    hasMore(!!result.hasMore)
+    page(payload.offset + result.orders.length)
+    set(
+      (prev) =>
+        Array.from(
+          new Map(
+            [...(mode === 'more' ? prev : []), ...result.orders].map((o) => [
+              o.id,
+              o,
+            ]),
+          ).values(),
+        ) as Order[],
+    )
+  }
+  useEffect(() => {
+    if (!addr || listed || busy) return
+    let active = true
+    call('history', { merchant: addr })
+      .then((r) => {
+        if (active) {
+          owner(addr)
+          set(r.orders)
+          page(r.orders.length)
+          hasMore(!!r.hasMore)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [addr, listed])
+  const term = query.trim().toLowerCase()
+  const matches = orders.filter((o) => {
+    const group =
+      o.uncertain || o.status === 'pending'
+        ? 'Checking'
+        : o.status === 'settled'
+          ? 'Paid'
+          : ['allocating', 'open', 'signing'].includes(o.status)
+            ? 'Active'
+            : o.status === 'expired'
+              ? 'Expired'
+              : 'Closed'
+    return (
+      (filter === 'Archived'
+        ? o.archived
+        : !o.archived && (filter === 'All' || filter === group)) &&
+      [o.title, o.reference].some((s) => s.toLowerCase().includes(term))
+    )
+  })
+  async function act(o: Order, action: string) {
+    const key = await call('recover', {
+      merchant: addr,
+      reference: o.reference,
+    })
+    if (key.id !== o.id || current.current !== addr)
+      throw Error('Verify this wallet and reopen the order.')
+    if (action === 'view') return openOrder(key)
+    const token = key.admin,
+      id = o.id
+    const v = (await call('get', { id, token })) as View & { minutes: number }
+    if (
+      v.merchant !== addr ||
+      current.current !== addr ||
+      v.me !== -1 ||
+      v.attempt !== o.attempt
+    )
+      throw Error('Order changed. Refresh your payment links.')
+    if (v.uncertain || v.status === 'pending')
+      throw Error(
+        'Payment is being checked. Open the original order for updates.',
+      )
+    if (action === 'share') {
+      if (!v.leader || !['allocating', 'open', 'signing'].includes(v.status))
+        throw Error('This link is closed. Refresh your payment links.')
+      show({
+        title: v.title,
+        total: v.total,
+        url:
+          location.origin + location.pathname + '#lead/' + id + '/' + v.leader,
+      })
+    } else if (action === 'copy') {
+      const {
+        title,
+        seller,
+        total,
+        minutes,
+        eventDate,
+        quantity,
+        delivery,
+        policy,
+        support,
+      } = v
+      duplicate({
+        title,
+        seller,
+        total,
+        reference: '',
+        minutes,
+        eventDate,
+        quantity,
+        delivery,
+        policy,
+        support,
+      })
+    } else {
+      await authorized(
+        action,
+        { id, token, reference: o.reference, attempt: o.attempt },
+        addr,
+      )
+      set((prev) =>
+        prev.map((row) =>
+          row.id === id ? { ...row, archived: action === 'archive' } : row,
+        ),
+      )
+      say(
+        o.reference +
+          (action === 'archive' ? ' moved to Archived.' : ' restored to All.'),
+      )
     }
   }
   return (
@@ -88,112 +260,235 @@ function History({ addr, connect }: { addr: string; connect: Connect }) {
       <div className="intro spread">
         <div>
           <div className="eyebrow">Seller workspace</div>
-          <h1>My orders</h1>
+          <h1>Payment links</h1>
         </div>
         <a href="#create" className="dark">
-          New order
+          <Plus /> New order
         </a>
       </div>
       <div className="card historyCard">
-        <h2>{list ? 'Recent orders' : 'Recover your orders'}</h2>
-        <p>
-          Verify your receiving wallet to see its latest 30 orders or enter a
-          reference to find a specific booking. Verification uses a message
-          signature and moves no funds. Reconnect the same wallet after a
-          session expires.
-        </p>
-        <form
-          className="findOrder"
-          onSubmit={(e) => {
-            e.preventDefault()
-            load(reference.trim())
-          }}
-        >
-          <input
-            value={reference}
-            onChange={(e) => type(e.target.value)}
-            maxLength={64}
-            placeholder="Order reference (optional)"
-            aria-label="Order reference"
-          />
-          <button className="primary" disabled={busy}>
-            {busy
-              ? 'Verifying…'
-              : reference.trim()
-                ? 'Find order'
-                : list
-                  ? 'Refresh orders'
-                  : 'Verify & view orders'}
-            <RefreshCw />
-          </button>
-        </form>
-        {error && <div role="alert">{error}</div>}
-        {list && listed === addr && (
-          <div className="historyList">
-            {!list.length && <p>No orders yet for this receiving wallet.</p>}
-            {list.map((o) => (
+        {!visible ? (
+          <>
+            <h2>Find your payment links</h2>
+            <p>
+              Verify your receiving wallet to manage orders and download
+              receipts. Signing this message moves no funds.
+            </p>
+            <button
+              disabled={busy}
+              className="primary"
+              onClick={() => perform(() => load('verify'))}
+            >
+              {busy ? 'Verifying…' : 'Verify & view orders'}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="linkToolbar">
+              <label>
+                <Search />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                  placeholder="Search by title or reference"
+                  aria-label="Search by title or reference"
+                  maxLength={100}
+                />
+              </label>
               <button
+                className="sub"
                 disabled={busy}
-                key={o.id}
-                onClick={async () => {
-                  wait(true)
-                  err('')
-                  try {
-                    openOrder(
-                      await call('recover', {
-                        merchant: addr,
-                        reference: o.reference,
-                      }),
-                    )
-                  } catch {
-                    err('Verify your wallet again to refresh the list.')
-                  } finally {
-                    wait(false)
-                  }
-                }}
+                onClick={() => perform(() => load('refresh'))}
               >
-                <span>
-                  <b>{o.title}</b>
-                  <small>
-                    {o.reference} · Attempt {o.attempt}
-                  </small>
-                  <small>
-                    {o.status === 'signing' ? 'Sign by' : 'Order deadline'}{' '}
-                    {new Date(
-                      (o.maxTime && o.status === 'signing'
-                        ? o.maxTime
-                        : o.expires) * 1000,
-                    ).toLocaleString()}
-                  </small>
-                </span>
-                <span>
-                  <b>
-                    {o.uncertain || o.status === 'pending'
-                      ? 'Verifying'
-                      : money(o.paid || '0') + ' paid'}{' '}
-                    · {money(o.total)} USDC
-                  </b>
-                  <small>{status(o)}</small>
-                  <small className="orderStep">
-                    {o.delivered
-                      ? 'View receipt'
-                      : o.status === 'settled'
-                        ? 'Issue pass'
-                        : o.uncertain || o.status === 'pending'
-                          ? 'Wait for verification'
-                          : o.status === 'allocating'
-                            ? 'Share setup link'
-                            : o.status === 'open' || o.status === 'signing'
-                              ? 'View progress'
-                              : 'Review attempt'}
-                  </small>
-                </span>
-                <ArrowRight />
+                <RefreshCw />
+                Refresh
               </button>
-            ))}
+            </div>
+            <div className="linkFilter" role="group" aria-label="Order status">
+              {[
+                'All',
+                'Active',
+                'Checking',
+                'Paid',
+                'Expired',
+                'Closed',
+                'Archived',
+              ].map((f) => (
+                <button
+                  key={f}
+                  aria-pressed={filter === f}
+                  onClick={() => choose(f)}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            <small>
+              {more
+                ? 'Showing ' +
+                  orders.length +
+                  ' recent orders. Load more to search older links. '
+                : ''}
+              {filter === 'Archived'
+                ? 'Archived orders stay recoverable until the retention deadline.'
+                : 'All excludes archived orders.'}{' '}
+              Unused expired links lose their details after 7 days. Paid
+              receipts are kept.
+            </small>
+          </>
+        )}
+        <div ref={report} aria-live="polite">
+          {failure && (
+            <div role="alert">
+              {failure}{' '}
+              {visible && (
+                <button
+                  className="text violet"
+                  onClick={() => perform(() => load('verify'))}
+                >
+                  Verify wallet again
+                </button>
+              )}
+            </div>
+          )}
+          {notice && <p>{notice}</p>}
+        </div>
+        {visible && (
+          <div aria-busy={busy}>
+            {!matches.length && (
+              <p>
+                {!orders.length
+                  ? 'Create your first order to get a private payment link.'
+                  : 'No matching links in this view.'}
+              </p>
+            )}
+            {matches.map((o) => {
+              const pending = o.uncertain || o.status === 'pending',
+                active =
+                  !pending &&
+                  ['open', 'allocating', 'signing'].includes(o.status),
+                paid = o.status === 'settled',
+                closed = !active && !pending && (!paid || o.delivered)
+              const run = (action: string) => perform(() => act(o, action))
+              return (
+                <article className="linkRow" key={o.id}>
+                  <div className="linkHeading">
+                    <div>
+                      <b>{o.title}</b>
+                      <small>
+                        {o.reference} · Attempt {o.attempt}
+                      </small>
+                    </div>
+                    <div>
+                      <b>{money(o.total)} USDC</b>
+                      <small className={paid ? 'linkPaid' : 'linkState'}>
+                        {status(o)}
+                      </small>
+                    </div>
+                  </div>
+                  {active && (
+                    <small>
+                      {o.status === 'signing' ? 'Sign' : 'Join'} by{' '}
+                      {new Date(
+                        (o.maxTime || o.expires) * 1000,
+                      ).toLocaleString()}
+                    </small>
+                  )}
+                  <div className="linkButtons">
+                    <button
+                      className="text violet"
+                      disabled={busy}
+                      onClick={() => run('view')}
+                    >
+                      {paid
+                        ? 'View receipt'
+                        : pending
+                          ? 'Check payment'
+                          : active
+                            ? 'Manage order'
+                            : o.archived
+                              ? 'View order'
+                              : 'Review & renew'}
+                      <ArrowRight />
+                    </button>
+                    {active && (
+                      <button
+                        disabled={busy}
+                        className="text"
+                        onClick={() => run('share')}
+                      >
+                        <Link2 />
+                        Share link
+                      </button>
+                    )}
+                    {!pending && (
+                      <button
+                        disabled={busy}
+                        className="text"
+                        onClick={() => run('copy')}
+                      >
+                        <Copy />
+                        Duplicate
+                      </button>
+                    )}
+                    {closed && (
+                      <button
+                        disabled={busy}
+                        className="text"
+                        onClick={() =>
+                          run(o.archived ? 'unarchive' : 'archive')
+                        }
+                      >
+                        {o.archived ? (
+                          <>
+                            <ArchiveRestore />
+                            Restore
+                          </>
+                        ) : (
+                          <>
+                            <Archive />
+                            Archive
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+            {more && (
+              <button
+                className="sub"
+                disabled={busy}
+                onClick={() => perform(() => load('more'))}
+              >
+                Load older orders
+              </button>
+            )}
+            {term && (
+              <button
+                className="text violet"
+                disabled={busy}
+                onClick={() =>
+                  perform(async () => {
+                    const key = await call('recover', {
+                      merchant: addr,
+                      reference: query.trim(),
+                    })
+                    if (current.current === addr) openOrder(key)
+                  })
+                }
+              >
+                Open exact reference across all orders
+              </button>
+            )}
           </div>
         )}
       </div>
+      {visible && invite && (
+        <LeaderShare {...invite} close={() => show(undefined)} />
+      )}
     </section>
   )
 }
@@ -224,6 +519,7 @@ function example(count: number): View {
   }
 }
 export default function Checkout({ offline = false }: { offline?: boolean }) {
+  const copy = useRef<Fields | undefined>(undefined)
   const [personal, selectPersonal] = useState('')
   const [route, go] = useState(''),
     [role, setRole] = useState<number>(),
@@ -237,7 +533,8 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
   useEffect(() => {
     function move() {
       const next = location.hash
-      setSeed(undefined)
+      setSeed(next === '#create' ? copy.current : undefined)
+      copy.current = undefined
       const preset = next.match(/^#demo\/([2-5])$/)
       setRole(undefined)
       selectPersonal('')
@@ -470,7 +767,15 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
             back={back}
           />
         ) : route === '#history' && !offline ? (
-          <History addr={addr} connect={connect} />
+          <History
+            addr={addr}
+            connect={connect}
+            duplicate={(fields) => {
+              copy.current = fields
+              reset((n) => n + 1)
+              location.hash = 'create'
+            }}
+          />
         ) : route === '#create' ? (
           <Seller
             key={editor}

@@ -145,6 +145,7 @@ function validate(payload, now) {
     shares: rows,
   }
 }
+import { retention } from './retention.mjs'
 const stale = 'Checkout changed. Refresh and try again.'
 const denied = 'This checkout link is invalid.'
 const pending = 'Checking Stellar for confirmation. Do not pay again.'
@@ -201,6 +202,8 @@ export function createStore(
     db.prepare(`UPDATE crew SET revision=revision+1,auth=?,body=?,signatures=?,hash=?,activeSource=?,nextPoll=?
       WHERE id=? AND revision=?`)
   let privateKey
+  const retired =
+    'Unused expired order removed. Create a new order with a new reference.'
   function credentials(id) {
     privateKey ??= installationKey(
       file,
@@ -211,6 +214,7 @@ export function createStore(
       .digest('base64url')
       .slice(0, 32)
     const record = read.get(id)
+    if (record) check(!JSON.parse(record.body).purged, retired, 410)
     if (record)
       check(
         matches(JSON.parse(record.auth)[0], digest(admin)),
@@ -277,6 +281,7 @@ export function createStore(
         409,
       )
       if (!prior) return
+      check(prior.terms !== 'purged', retired, 410)
       check(
         terms === prior.terms,
         'That order reference already exists with different terms. Recover the original order.',
@@ -309,6 +314,7 @@ export function createStore(
         minutes,
         expires: now() + minutes * 60,
         attempt: 1,
+        hasActivity: false,
         status: 'allocating',
         shares: [],
       }
@@ -360,6 +366,7 @@ export function createStore(
       )
     check(idx >= 0, denied, 403)
     const row = unpack(r)
+    check(!row.o.purged, retired, 410)
     row.me =
       idx === 0 ? -1 : row.o.attempt ? (idx === 1 ? -2 : idx - 2) : idx - 1
     return row
@@ -485,12 +492,12 @@ export function createStore(
       throw e
     }
   }
-  function history(merchant) {
+  function history(merchant, offset = 0, limit = 30) {
     return db
       .prepare(
-        'SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.merchant=? ORDER BY m.rowid DESC LIMIT 30',
+        "SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.merchant=? AND m.terms!='purged' ORDER BY m.rowid DESC LIMIT ? OFFSET ?",
       )
-      .all(wallet(merchant))
+      .all(wallet(merchant), limit, offset)
       .map((record) => {
         const row = unpack(record)
         expire(row)
@@ -510,6 +517,7 @@ export function createStore(
           title,
           total,
           status,
+          archived: !!row.o.archived,
           delivered: !!delivered,
           paid: status === 'settled' ? total : '0',
           joined: row.o.shares.filter((s) => s.address).length,
@@ -533,6 +541,10 @@ export function createStore(
       uncertain: !!inFlight(o),
       delivered: !!o.delivered,
     }
+    delete result.hasActivity
+    delete result.retentionDone
+    delete result.cancelledAt
+    if (me !== -1) delete result.archived
     if (o.attempt && me === -1) result.leader = leaderKey(token, o.attempt)
     if (me === -2 || (!o.attempt && me === -1))
       result.invites = o.shares.map((s, i) => invite(token, i, s.generation))
@@ -732,6 +744,7 @@ export function createStore(
       'The invitation differs from this order. Review the current details.',
       409,
     )
+    o.hasActivity = true
     Object.assign(s, { address, asset, cap })
     const failedCheck = (e, isPayer) => {
       // A failed eligibility check must never leave an unverified claim.
@@ -871,6 +884,7 @@ export function createStore(
       if (share.needsChange) return
     }
     if (o.blocker?.owner === me) delete o.blocker
+    o.hasActivity = true
     share.needsChange = true
     save(row)
   }
@@ -969,9 +983,29 @@ export function createStore(
       allocate(row, payload)
       return view(row, token)
     }
-    if (['retry', 'cancel', 'deliver'].includes(action)) {
+    if (
+      ['retry', 'cancel', 'deliver', 'archive', 'unarchive'].includes(action)
+    ) {
       check(me === -1, 'Only the merchant can manage this order.', 403)
       check(!o.attempt || payload.attempt === o.attempt, stale, 409)
+    }
+    if (action === 'archive' || action === 'unarchive') {
+      check(
+        !inFlight(o) &&
+          (['cancelled', 'expired', 'unpaid', 'failed'].includes(o.status) ||
+            (o.status === 'settled' && o.delivered)),
+        'Resolve the payment and complete delivery or cancel the open order before archiving.',
+        409,
+      )
+      const archived = action === 'archive'
+      if (Boolean(o.archived) !== archived) {
+        o.archived = archived
+        // Respect a manual restore after automatic archiving. An unused
+        // checkout still expires under the same seven-day retention policy.
+        if (!archived && retention(o)?.unused === false) o.retentionDone = true
+        save(row)
+      }
+      return view(row, token)
     }
     if (action === 'retry') {
       await retry(row, payload)
@@ -1037,6 +1071,7 @@ export function createStore(
       )
       delete o.blocker
       o.status = 'cancelled'
+      o.cancelledAt = now()
       o.message = o.hash
         ? 'Collection stopped. Checking payment. Existing signatures cannot be revoked. Do not repay or deliver yet.'
         : 'The merchant cancelled this checkout.'
@@ -1044,6 +1079,25 @@ export function createStore(
       save(row)
     } else check(false, 'Unknown checkout action.')
     return view(row, token)
+  }
+  function maintain(row) {
+    const o = row.o,
+      plan = retention(o)
+    if (!plan || plan.at > now() || inFlight(o)) return
+    if (!plan.unused) {
+      Object.assign(o, { archived: true, retentionDone: true })
+      save(row)
+      return
+    }
+    // Keep reference and request IDs reserved so a late retry cannot create
+    // a second invoice. Remove seller terms, participant names and invite access.
+    atomic(() => {
+      row.auth = JSON.stringify(JSON.parse(row.auth).slice(0, 1))
+      row.o = { id: o.id, status: 'expired', purged: true, shares: [] }
+      row.sigs = {}
+      save(row)
+      db.prepare("UPDATE crew_orders SET terms='purged' WHERE id=?").run(o.id)
+    })
   }
   async function sweep() {
     // Query once per pass, reread each row just before claiming the lease.
@@ -1066,6 +1120,27 @@ export function createStore(
         const row = unpack(read.get(id))
         expire(row)
         if (inFlight(row.o)) await poll(row)
+      } catch (e) {
+        if (e.httpStatus !== 409) errors++
+      }
+    }
+    const retiredRows = db
+      .prepare(
+        `
+       SELECT id FROM crew WHERE hash IS NULL
+       AND json_extract(body,'$.attempt') IS NOT NULL
+       AND json_extract(body,'$.retentionDone') IS NULL
+       AND json_extract(body,'$.status') IN ('expired','cancelled')
+       AND coalesce(json_extract(body,'$.cancelledAt'),json_extract(body,'$.expires')) +
+       CASE WHEN json_extract(body,'$.status')='expired' AND json_extract(body,'$.attempt')=1
+         AND (json_extract(body,'$.hasActivity')=0 OR json_array_length(body,'$.shares')=0)
+         THEN 604800 ELSE 2592000 END <= ?
+       LIMIT 100`,
+      )
+      .all(now())
+    for (const { id } of retiredRows) {
+      try {
+        maintain(unpack(read.get(id)))
       } catch (e) {
         if (e.httpStatus !== 409) errors++
       }

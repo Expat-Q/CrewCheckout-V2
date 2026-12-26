@@ -624,3 +624,106 @@ body .crewSpace .room .allocation .options button {
 .dialogBody .inviteURL {
   user-select: all;
 }
+.linkToolbar,
+.linkHeading,
+.linkFilter,
+.linkButtons,
+.linkToolbar label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.linkToolbar label {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.linkToolbar label svg {
+  position: absolute;
+  left: 14px;
+  color: #615c79;
+}
+.linkToolbar input {
+  padding-left: 42px;
+  width: 100%;
+  min-width: 0;
+}
+.linkToolbar button.sub {
+  width: auto;
+  margin: 0;
+}
+.linkFilter,
+.linkButtons {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.linkFilter button {
+  padding: 8px 11px;
+  border-radius: 9px;
+  color: #57546e;
+  font-size: 13px;
+  min-height: 38px;
+}
+.linkFilter button[aria-pressed='true'] {
+  background: #eeeaff;
+  color: #4825b2;
+}
+.linkRow {
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.linkHeading {
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+.linkHeading > div:last-child {
+  text-align: right;
+}
+.linkHeading small {
+  display: block;
+  margin-top: 6px;
+}
+.linkRow small.linkState {
+  color: #5534b4;
+  font-weight: 650;
+}
+.linkRow small.linkPaid {
+  color: #08734b;
+  font-weight: 650;
+}
+.linkButtons {
+  margin-top: 9px;
+}
+.linkRow .linkButtons button {
+  font-size: 13px;
+  min-height: 40px;
+  padding: 6px 2px;
+  gap: 5px;
+}
+.linkRow .linkButtons svg {
+  height: 15px;
+  width: 15px;
+}
+@media (max-width: 540px) {
+  .linkToolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .linkFilter {
+    gap: 5px;
+  }
+  .linkHeading {
+    font-size: 14px;
+  }
+  .orders .intro {
+    flex-wrap: wrap;
+  }
+  .linkHeading > div {
+    min-width: 0;
+  }
+  .orders .historyCard {
+    padding: 17px;
+  }
+}

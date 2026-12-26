@@ -14,6 +14,8 @@ export const limits = Object.freeze({
   unlock: 60,
   history: 60,
   recover: 60,
+  archive: 60,
+  unarchive: 60,
   receipt: 60,
   logout: 60,
   allocate: 60,
@@ -79,14 +81,27 @@ export function createGateway(
       )
       const prove = action === 'issue' || owner !== merchant || !!proof
       if (prove) verify(intent, proof, origin, merchant, pending)
-      const body =
-        action === 'history'
-          ? { orders: store.history(merchant) }
-          : await store.handle(intent)
-      return response(body, prove ? merchant : null)
+      if (action === 'history') {
+        const { offset = 0 } = intent
+        requireThat(
+          Number.isSafeInteger(offset) && offset >= 0 && offset <= 1000000,
+          'Check the order page.',
+          400,
+        )
+        const orders = store.history(merchant, offset, 31)
+        return response(
+          { orders: orders.slice(0, 30), hasMore: orders.length > 30 },
+          prove ? merchant : null,
+        )
+      }
+      return response(await store.handle(intent), prove ? merchant : null)
     }
     const seller = store.owner(id, token)
-    if (['unlock', 'cancel', 'deliver', 'retry'].includes(action)) {
+    if (
+      ['unlock', 'cancel', 'deliver', 'retry', 'archive', 'unarchive'].includes(
+        action,
+      )
+    ) {
       requireThat(seller, 'Only the seller can manage this order.')
       verify(intent, proof, origin, seller, pending)
       if (action === 'unlock') return response({ ok: true }, seller)

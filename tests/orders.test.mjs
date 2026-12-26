@@ -578,3 +578,33 @@ test('Full payment needs one exact share and payer signature. A timeout stays pe
   await assert.rejects(call(payer, 'sign', { signed }))
   assert.equal(x.provider.submits, 1)
 })
+
+test('Unused links lose details after seven days while references remain reserved', async (t) => {
+  const x = pilot(t),
+    { call, admin } = await x.start()
+  await assert.rejects(call(admin, 'archive', { attempt: 1 }), /Resolve/)
+  x.tick(900 + 7 * 86400 - 1)
+  await x.store.sweep()
+  assert.equal((await call(admin)).status, 'expired')
+  x.tick(2)
+  assert.equal((await x.store.sweep()).errors, 0)
+  x.restart()
+  assert.deepEqual(x.store.history(x.order.merchant), [])
+  await assert.rejects(call(admin), (e) => e.httpStatus === 410)
+  await assert.rejects(x.handle(x.order), (e) => e.httpStatus === 410)
+})
+test('Closed links archive after thirty days and a manual restore persists', async (t) => {
+  const x = pilot(t),
+    { call, admin, leader } = await x.start()
+  await call(admin, 'cancel', { attempt: 1 })
+  await assert.rejects(call(leader, 'archive', { attempt: 1 }))
+  x.tick(30 * 86400 - 1)
+  await x.store.sweep()
+  assert.ok(!(await call(admin)).archived)
+  x.tick(2)
+  await x.store.sweep()
+  assert.equal((await call(admin)).archived, true)
+  await call(admin, 'unarchive', { attempt: 1 })
+  await x.store.sweep()
+  assert.equal((await call(admin)).archived, false)
+})

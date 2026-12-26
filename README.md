@@ -12,6 +12,16 @@
 
 *The actual seller screen from [Stellar testnet ledger 6,399,099](https://horizon-testnet.stellar.org/transactions/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4/operations). Ada paid 4 test USDC. Tobi spent 2.8825897 test XLM to deliver the other 6 test USDC.*
 
+## Create and manage payment links
+
+Enter the seller name, item and total. CrewCheckout generates the reference. Expand optional details to add delivery, contact and refund terms. Unfinished drafts stay in the current tab for up to an hour after the last edit.
+
+On Stellar Testnet, activate a new account with free test XLM if needed. Approve **Enable test USDC** in your wallet to allow incoming USDC from the configured test issuer. This does not supply a USDC balance. Buyers can also pay with XLM when a route is available.
+
+Open **My orders** with the same seller wallet to search loaded orders, share the leader link, duplicate an order or review a closed checkout. Renewing invalidates prior invites and requires fresh approvals. Duplicating creates a separate reference.
+
+Unused first attempts lose checkout details seven days after expiry. Reference and request identifiers remain reserved. Eligible cancelled or previously used expired orders move to the archive after 30 days and can be restored. Payment evidence and unresolved submissions are retained. The private host runs cleanup in batches on visits or health checks, so these are eligibility times. See [hosting notes](docs/HOSTED.md).
+
 ## Who takes the risk on half a booking?
 
 Imagine Courtyard Live sells two tickets together for 10 USDC. Ada can pay 4. Tobi has XLM. Ada could cover both tickets and chase Tobi later. If the seller accepts separate transfers and only Ada pays, the seller has to decide whether to hold the pair or return her money.

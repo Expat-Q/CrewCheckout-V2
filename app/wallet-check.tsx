@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { issuer, net, short, units } from './core'
+import { issuer, net, short, units, wallet, walletPrompt } from './core'
 import { CopyButton } from './ui'
 import './wallet-check.css'
 
@@ -16,7 +16,8 @@ export function SetupSteps({ payer }: { payer: boolean }) {
           <b>Stellar Testnet</b>.
         </li>
         <li>
-          Use your public G address in{' '}
+          For a new wallet, select Get free test XLM. You can also use your
+          public G address in{' '}
           <a
             href="https://lab.stellar.org/account/fund"
             target="_blank"
@@ -28,10 +29,9 @@ export function SetupSteps({ payer }: { payer: boolean }) {
           recovery words on a website.
         </li>
         <li>
-          {payer
-            ? 'Paying in XLM? Skip this step. For USDC, add'
-            : 'To receive payment, add'}{' '}
-          test USDC in your wallet using this issuer. This creates a trustline
+          {payer ? 'Paying in XLM? Skip this step. ' : ''}Choose Enable USDC in
+          my wallet and approve the setup. To set up manually, add test USDC in
+          your wallet using this issuer. This creates a trustline
           {payer ? '.' : ' that needs room for the full order.'}
           <code>{issuer}</code>
           <CopyButton value={issuer} label="Copy issuer" />
@@ -115,6 +115,130 @@ export function DeviceCheck() {
   )
 }
 
+async function setupRequest(
+  action: 'fund' | 'prepare' | 'submit',
+  address: string,
+  signed?: string,
+) {
+  const response = await fetch('/api/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, address, signed }),
+    signal: AbortSignal.timeout(48000),
+  })
+  const info = await response.json()
+  if (!response.ok) throw Error(info?.error || 'Recheck funds before retrying.')
+  return info
+}
+async function setupWallet(address: string, fund: boolean) {
+  const connected = await wallet()
+  if (connected.address !== address)
+    throw Error('Wallet changed. Reconnect the original account first.')
+  if (fund) {
+    await setupRequest('fund', address)
+    return
+  }
+  const { sequence, expires, ok } = await setupRequest('prepare', address)
+  if (ok) return
+  const sdk = await import('@stellar/stellar-sdk/base')
+  if (
+    !Number.isSafeInteger(expires) ||
+    expires <= Date.now() / 1000 ||
+    expires > Date.now() / 1000 + 210
+  )
+    throw Error('Check the time on your device and reconnect.')
+  const tx = new sdk.TransactionBuilder(new sdk.Account(address, sequence), {
+    networkPassphrase: net,
+    fee: '100',
+    timebounds: { minTime: 0, maxTime: expires },
+  })
+    .addOperation(
+      sdk.Operation.changeTrust({ asset: new sdk.Asset('USDC', issuer) }),
+    )
+    .build()
+  const signed = await walletPrompt(
+    connected.api.signTransaction(tx.toXDR(), {
+      address,
+      networkPassphrase: net,
+    }),
+  )
+  if (
+    signed.error ||
+    !signed.signedTxXdr ||
+    signed.signerAddress !== address ||
+    (await wallet()).address !== address
+  )
+    throw Error(
+      'Approval cancelled or wallet changed. No setup transaction sent.',
+    )
+  const returned = sdk.TransactionBuilder.fromXDR(signed.signedTxXdr, net)
+  const expected = tx.hash()
+  if (
+    !(returned instanceof sdk.Transaction) ||
+    returned.signatures.length !== 1 ||
+    returned.hash().some((b, i) => b !== expected[i])
+  )
+    throw Error('Approval differs from the requested setup. Nothing sent.')
+  await setupRequest('submit', address, signed.signedTxXdr)
+}
+function WalletAction({
+  address,
+  fund,
+  refresh,
+}: {
+  address: string
+  fund: boolean
+  refresh: () => void
+}) {
+  const [busy, wait] = useState(false)
+  const [notice, warn] = useState('')
+  return (
+    <div className="walletAction">
+      <b>{fund ? 'Activate your Testnet wallet' : 'Enable test USDC'}</b>
+      <p>
+        {fund
+          ? 'Friendbot uses your public address to send free test XLM. No real money is involved.'
+          : 'Approve one “Change Trust” in Varial for this wallet. No payment is sent. Stellar reserves 0.5 test XLM and charges a 0.00001 XLM fee.'}
+      </p>
+      <button
+        type="button"
+        className="primary"
+        disabled={busy}
+        onClick={async () => {
+          wait(true)
+          warn('')
+          try {
+            await setupWallet(address, fund)
+            refresh()
+          } catch (e) {
+            warn(
+              e instanceof Error &&
+                ![
+                  'AbortError',
+                  'TimeoutError',
+                  'TypeError',
+                  'SyntaxError',
+                ].includes(e.name)
+                ? e.message
+                : 'Setup could not be confirmed. Recheck funds before trying again.',
+            )
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        {busy
+          ? fund
+            ? 'Activating wallet…'
+            : 'Check Varial for approval…'
+          : fund
+            ? 'Get free test XLM'
+            : 'Enable USDC in my wallet'}
+      </button>
+      {notice && <div role="alert">{notice}</div>}
+    </div>
+  )
+}
 type Props = {
   address: string
   asset: 'receive' | 'XLM' | 'USDC'
@@ -171,6 +295,8 @@ export function WalletCheck(
     }
   }, [query, retry, ready])
   const current = status?.query === query ? status : undefined
+  const fund = current?.error.startsWith('Account not found.')
+  const enable = current?.error.includes('authorized testnet USDC trustline')
   const outcome = !ready ? '' : !current ? 'Checking wallet…' : current.error
   useEffect(() => {
     report?.(outcome)
@@ -188,6 +314,14 @@ export function WalletCheck(
             'Enter your XLM limit to check funds.'
           ) : !current ? (
             'Checking your Testnet account…'
+          ) : fund ? (
+            'You need test XLM to start using this wallet.'
+          ) : enable ? (
+            payer ? (
+              'Enable test USDC, then fund your balance. You can also choose XLM.'
+            ) : (
+              'One more step to receive payments.'
+            )
           ) : current.error ? (
             <span className="checkIssue">{current.error}</span>
           ) : payer ? (
@@ -198,6 +332,22 @@ export function WalletCheck(
             'Test USDC enabled. Enter a price to check capacity.'
           )}
         </div>
+      )}
+      {address && ready && (fund || enable) && (
+        <WalletAction
+          key={address + String(fund)}
+          address={address}
+          fund={!!fund}
+          refresh={() => {
+            set(undefined)
+            again((n) => n + 1)
+          }}
+        />
+      )}
+      {address && current?.error.includes('more testnet USDC') && (
+        <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
+          Get test USDC from Circle ↗
+        </a>
       )}
       <div className="walletLinks">
         {connect && !address && (

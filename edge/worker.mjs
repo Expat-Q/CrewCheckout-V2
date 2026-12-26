@@ -3,6 +3,7 @@ import { createGateway, limits } from '../service/gateway.mjs'
 import * as stellar from '../service/stellar.mjs'
 import { pilotLimits } from '../service/pilot-limits.mjs'
 import { GET as quote } from '../app/api/quote/route.ts'
+import { POST as walletSetup } from '../app/api/setup/route.ts'
 import { POST as readiness } from '../app/api/readiness/route.ts'
 import {
   sql,
@@ -183,6 +184,10 @@ async function respond(req, env) {
       },
       ready ? 200 : 503,
     )
+  }
+  if (url.pathname === '/api/setup' && req.method === 'POST') {
+    if (!(await sharedBudget(env.DB, 'setup', 30)))return json({error:'Try again in a minute.'},429)
+    return walletSetup(req)
   }
   if (url.pathname === '/api/readiness' && req.method === 'POST') {
     if (!(await sharedBudget(env.DB, 'readiness', 120)))

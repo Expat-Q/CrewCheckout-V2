@@ -52,7 +52,23 @@ export type Fields = {
   support?: string
   policy?: string
 }
-function initial(offline: boolean): Fields {
+function initial(offline: boolean, auto: string, seed?: Fields): Fields {
+  if (seed && offline) return seed
+  // Never copy private checkout credentials, prior signatures or old order IDs.
+  if (seed)
+    return {
+      seller: seed.seller,
+      title: seed.title,
+      total: seed.total,
+      reference: auto,
+      minutes: intervals.includes(seed.minutes) ? seed.minutes : 30,
+      eventDate:
+        seed.eventDate && seed.eventDate >= today() ? seed.eventDate : '',
+      quantity: seed.quantity || '',
+      delivery: seed.delivery || '',
+      support: seed.support || '',
+      policy: seed.policy || '',
+    }
   return offline
     ? {
         seller: 'Courtyard Live',
@@ -68,7 +84,7 @@ function initial(offline: boolean): Fields {
         total: '10',
         minutes: 30,
       }
-    : { seller: '', title: '', reference: '', total: '', minutes: 30 }
+    : { seller: '', title: '', reference: auto, total: '', minutes: 30 }
 }
 function restore() {
   try {
@@ -130,10 +146,34 @@ export default function Seller({
   seed?: Fields
   onDemo: (view: View, fields: Fields) => void
 }) {
-  const [saved, resume] = useState(() => (offline ? undefined : restore()))
-  const [data, set] = useState(() =>
-    offline && seed ? seed : initial(offline),
+  const [auto] = useState(() => 'CC-' + requestKey().slice(0, 12).toUpperCase())
+  const [saved, resume] = useState(() =>
+    offline || seed ? undefined : restore(),
   )
+  const [data, set] = useState(() => initial(offline, auto, seed))
+  // The same reference survives retries and restoring an unfinished draft.
+  const reference = data.reference.trim() || auto
+  useEffect(() => {
+    if (offline) return
+    function expire() {
+      if (!restore()) resume(undefined)
+      try {
+        const template = JSON.parse(
+          sessionStorage.getItem(defaultsKey) || 'null',
+        )
+        if (template && template.until <= Date.now()) {
+          sessionStorage.removeItem(defaultsKey)
+          reuse({})
+        }
+      } catch {}
+    }
+    const timer = window.setInterval(expire, 60000)
+    document.addEventListener('visibilitychange', expire)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', expire)
+    }
+  }, [offline])
   const [review, confirm] = useState(''),
     [error, err] = useState(''),
     [busy, wait] = useState(false)
@@ -160,7 +200,7 @@ export default function Seller({
     return {}
   })
   const [request, remember] = useState(requestKey)
-  const { title, total, minutes, reference, seller } = data
+  const { title, total, minutes, seller } = data
   const [attempted, attempt] = useState(false)
   const {
     eventDate = '',
@@ -173,7 +213,6 @@ export default function Seller({
   if (!seller.trim())
     problems.seller = 'Enter the name your buyers will recognize.'
   if (!title.trim()) problems.title = 'Describe what you’re selling.'
-  if (!reference.trim()) problems.reference = 'Use your unique order ID.'
   if (units(total) < 2n)
     problems.total =
       'Use at least 0.0000002 USDC and up to seven decimal places. Use a decimal point.'
@@ -184,9 +223,6 @@ export default function Seller({
     problems.eventDate = 'Choose today or a future date.'
   if (quantity && !/^[1-9]\d{0,2}$/.test(quantity))
     problems.quantity = 'Enter a quantity from 1 to 999.'
-  for (const [key] of terms)
-    if (!data[key]?.trim())
-      problems[key] = 'Provide this information for your buyers.'
   for (const [key, value] of Object.entries(data))
     if (
       typeof value === 'string' &&
@@ -221,17 +257,23 @@ export default function Seller({
       try {
         sessionStorage.setItem(
           key,
-          JSON.stringify({ fields, until: Date.now() + 3600000 }),
+          JSON.stringify({
+            fields: { ...fields, reference: fields.reference.trim() || auto },
+            until: Date.now() + 3600000,
+          }),
         )
       } catch {}
   }
   async function open(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy || review) return
     const form = e.currentTarget
     attempt(true)
     const field = Object.keys(problems)[0]
     if (field) {
       const input = form.elements.namedItem(field) as HTMLInputElement
+      const panel = input?.closest('details')
+      if (panel) panel.open = true
       requestAnimationFrame(() => input?.focus())
       return
     }
@@ -266,6 +308,7 @@ export default function Seller({
       onDemo(
         {
           ...data,
+          reference,
           merchant: review,
           status: 'allocating',
           me: -1,
@@ -274,7 +317,7 @@ export default function Seller({
           expires: Math.floor(Date.now() / 1000) + minutes * 60,
           id: 'demo',
         },
-        data,
+        { ...data, reference },
       )
       return
     }
@@ -326,16 +369,28 @@ export default function Seller({
     }
   }
   const time = names[intervals.indexOf(minutes)]
+  const included = terms.filter(([name]) => !!data[name]?.trim())
+  const extras =
+    included.length +
+    Number(!!quantity) +
+    Number(!!eventDate) +
+    Number(reference !== auto)
+  const templateAvailable = terms.some(([name]) => defaults[name]?.trim())
   return (
     <>
       <div className="intro sellerIntro">
         <div className="eyebrow">
           {offline ? 'Seller demo' : 'Seller workspace'}
         </div>
-        <h1>Create a payment link</h1>
+        <h1>
+          {!offline && seed
+            ? 'Duplicate payment link'
+            : 'Create a payment link'}
+        </h1>
         <p>
-          Set the price, then send one private link to your customer. They can
-          pay in full or split with friends.
+          {!offline && seed
+            ? 'Review the copied details. This order gets a new reference and link. No buyers or approvals carry over.'
+            : 'Enter your name, what you’re selling and the price. Your customer can pay in full or split with friends.'}
         </p>
       </div>
       <div className="grid sellerGrid">
@@ -381,35 +436,20 @@ export default function Seller({
               </div>
             </div>
           )}
-          <div className="sellerPair">
-            <label>
-              Seller name
-              <input
-                required
-                autoComplete="off"
-                {...attrs('seller')}
-                maxLength={80}
-                value={seller}
-                placeholder="e.g. Courtyard Live"
-                onChange={(e) => update({ seller: e.target.value })}
-              />
-              {hint('seller')}
-            </label>
-            <label>
-              Order reference
-              <input
-                required
-                {...attrs('reference')}
-                maxLength={64}
-                value={reference}
-                autoComplete="off"
-                placeholder="e.g. CS-1042"
-                onChange={(e) => update({ reference: e.target.value })}
-              />
-              <small>Same ID and details reopen that order.</small>
-              {hint('reference')}
-            </label>
-          </div>{' '}
+
+          <label>
+            Seller name
+            <input
+              required
+              autoComplete="off"
+              {...attrs('seller')}
+              maxLength={80}
+              value={seller}
+              placeholder="e.g. Courtyard Live"
+              onChange={(e) => update({ seller: e.target.value })}
+            />
+            {hint('seller')}
+          </label>
           <label>
             What are you selling?
             <input
@@ -460,86 +500,112 @@ export default function Seller({
               </div>
             </label>
           </div>
-          <div className="invoiceDates">
-            <label>
-              Event date (optional)
-              <input
-                {...attrs('eventDate')}
-                min={today()}
-                type="date"
-                value={eventDate}
-                onChange={(e) => update({ eventDate: e.target.value })}
-              />
-              {hint('eventDate')}
-            </label>
-            <label>
-              Quantity (optional)
-              <input
-                {...attrs('quantity')}
-                inputMode="numeric"
-                value={quantity}
-                placeholder="2"
-                maxLength={3}
-                onChange={(e) => update({ quantity: e.target.value })}
-              />
-              {hint('quantity')}
-            </label>
-          </div>
-          <div className="invoiceSection">
-            <b>Delivery and support</b>
-            <small>
-              Buyers see these terms. You handle delivery and refunds.
-            </small>
-            {defaults.delivery && (
-              <div className="templateBtns">
-                <button
-                  className="text violet"
-                  type="button"
-                  onClick={() => update(defaults)}
-                >
-                  Use previous terms
-                </button>
-                <button
-                  className="text"
-                  type="button"
-                  onClick={() => {
-                    reuse({})
-                    try {
-                      sessionStorage.removeItem(defaultsKey)
-                    } catch {}
-                  }}
-                >
-                  Forget terms
-                </button>
+          <details className="sellerExtras">
+            <summary>
+              <span>
+                Additional details{' '}
+                <small>{extras ? extras + ' added' : 'Optional'}</small>
+              </span>
+              <ChevronDown aria-hidden="true" />
+            </summary>
+            <div className="extraFields">
+              <label>
+                Order reference
+                <input
+                  {...attrs('reference')}
+                  maxLength={64}
+                  value={data.reference}
+                  autoComplete="off"
+                  placeholder={auto}
+                  onChange={(e) => update({ reference: e.target.value })}
+                />
+                <small>
+                  We generate one automatically. Use your own ID if needed.
+                  Reusing an ID with matching details reopens the original
+                  order.
+                </small>
+                {hint('reference')}
+              </label>
+              <div className="invoiceDates">
+                <label>
+                  Event date (optional)
+                  <input
+                    {...attrs('eventDate')}
+                    min={today()}
+                    type="date"
+                    value={eventDate}
+                    onChange={(e) => update({ eventDate: e.target.value })}
+                  />
+                  {hint('eventDate')}
+                </label>
+                <label>
+                  Quantity (optional)
+                  <input
+                    {...attrs('quantity')}
+                    inputMode="numeric"
+                    value={quantity}
+                    placeholder="2"
+                    maxLength={3}
+                    onChange={(e) => update({ quantity: e.target.value })}
+                  />
+                  {hint('quantity')}
+                </label>
               </div>
-            )}
-          </div>{' '}
-          {terms.map(([key, label, example]) => (
-            <label key={key}>
-              {label}
-              <input
-                {...attrs(key)}
-                required
-                autoComplete="off"
-                maxLength={120}
-                value={data[key] || ''}
-                placeholder={example}
-                onChange={(e) => update({ [key]: e.target.value })}
-              />
-              {hint(key)}
-            </label>
-          ))}
-          {!offline && (
-            <label className="termsChoice">
-              <input
-                type="checkbox"
-                checked={saveTerms}
-                onChange={(e) => save(e.target.checked)}
-              />
-              Keep these three terms in this tab for one hour to reuse on
-              another order.
-            </label>
-          )}
+              <div className="invoiceSection">
+                <b>Delivery and support</b>
+                <small>
+                  Buyers see these terms. You handle delivery and refunds.
+                </small>
+                {templateAvailable && (
+                  <div className="templateBtns">
+                    <button
+                      className="text violet"
+                      type="button"
+                      onClick={() => update(defaults)}
+                    >
+                      Use previous terms
+                    </button>
+                    <button
+                      className="text"
+                      type="button"
+                      onClick={() => {
+                        reuse({})
+                        try {
+                          sessionStorage.removeItem(defaultsKey)
+                        } catch {}
+                      }}
+                    >
+                      Forget terms
+                    </button>
+                  </div>
+                )}
+              </div>{' '}
+              {terms.map(([key, label, example]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    {...attrs(key)}
+                    autoComplete="off"
+                    maxLength={120}
+                    value={data[key] || ''}
+                    placeholder={example}
+                    onChange={(e) => update({ [key]: e.target.value })}
+                  />
+                  {hint(key)}
+                </label>
+              ))}
+              {!offline && (
+                <label className="termsChoice">
+                  <input
+                    type="checkbox"
+                    checked={saveTerms}
+                    onChange={(e) => save(e.target.checked)}
+                  />
+                  Reuse these terms in this tab for one hour.
+                </label>
+              )}
+            </div>
+          </details>
           {!review && error && <div role="alert">{error}</div>}
           <div className="issueFooter">
             <button className="primary" disabled={busy}>
@@ -579,7 +645,7 @@ export default function Seller({
           )}
           <div className="orderMeta">
             <span>{seller || 'Seller'}</span>
-            <b>{reference || 'Order reference'}</b>
+            <b>{reference}</b>
           </div>
           <div className="note">
             <UsersRound />
@@ -622,24 +688,30 @@ export default function Seller({
               {money(total)} <em>USDC</em>
             </span>
             <ReviewTime minutes={minutes} time={time} />
-            <b>Receiving wallet · Stellar testnet</b>
+            <b>
+              {offline
+                ? 'Receiving wallet · Practice'
+                : 'Receiving wallet · Stellar testnet'}
+            </b>
             <code>{review}</code>
           </div>
-          <div>
-            <b>
-              {[quantity && 'Quantity ' + quantity, eventDate]
-                .filter(Boolean)
-                .join(' · ')}
-            </b>
-            <dl className="invoiceReview">
-              {terms.map(([key, label]) => (
-                <div key={key}>
-                  <dt>{label}</dt>
-                  <dd>{data[key]}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
+          {(!!quantity || !!eventDate || !!included.length) && (
+            <div>
+              <b>
+                {[quantity && 'Quantity ' + quantity, eventDate]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </b>
+              <dl className="invoiceReview">
+                {included.map(([key, label]) => (
+                  <div key={key}>
+                    <dt>{label}</dt>
+                    <dd>{data[key]}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
           <div className="handoffReview">
             <b>Who pays and who sends invitations?</b>
             <p>

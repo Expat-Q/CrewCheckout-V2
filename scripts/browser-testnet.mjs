@@ -152,17 +152,30 @@ async function live() {
     await admin.goto(url + '/#create')
     await admin.locator('input[name=seller]').fill('Courtyard Live')
     await admin.locator('input[name=title]').fill('Courtyard Sessions')
-    const reference = 'CS-' + Date.now()
-    await admin.locator('input[name=reference]').fill(reference)
+    const reference = solo
+      ? await admin.locator('input[name=reference]').inputValue()
+      : 'CS-' + Date.now()
     await admin.locator('input[name=total]').fill(total)
-    for (const [field, value] of Object.entries({
-      eventDate: '2027-03-20',
-      quantity: '2',
-      delivery: 'Email after payment',
-      support: 'help@example.com',
-      policy: 'Manual refunds on cancellation',
-    }))
-      await admin.locator('[name=' + field + ']').fill(value)
+    const details = admin.locator('details.sellerExtras')
+    assert.equal(await details.evaluate((d) => d.open), false)
+    assert.match(
+      await admin.locator('input[name=reference]').inputValue(),
+      /^CC-[A-F0-9]{12}$/,
+    )
+    if (!solo) {
+      await details.locator('summary').click()
+      await admin.locator('input[name=reference]').fill(reference)
+      for (const [field, value] of Object.entries({
+        eventDate: new Date(Date.now() + 86400000 * 7)
+          .toISOString()
+          .slice(0, 10),
+        quantity: '2',
+        delivery: 'Email after payment',
+        support: 'help@example.com',
+        policy: 'Manual refunds on cancellation',
+      }))
+        await admin.locator('[name=' + field + ']').fill(value)
+    }
     await click(admin, 'Connect & review')
     await click(admin, 'Verify & create order')
     await click(admin, 'Share checkout link')

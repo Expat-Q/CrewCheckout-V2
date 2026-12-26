@@ -70,11 +70,6 @@
     box-shadow: 0 -9px 12px white;
   }
 }
-.invoiceForm .sellerPair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
 .invoiceForm .termsChoice {
   display: flex;
   align-items: flex-start;
@@ -100,8 +95,40 @@
 .sellerGrid .invoiceForm {
   gap: 14px;
 }
-@media (max-width: 480px) {
-  .invoiceForm .sellerPair {
-    grid-template-columns: 1fr;
-  }
+
+.invoiceForm .sellerExtras {
+  border-block: 1px solid var(--border);
+  min-width: 0;
+}
+.invoiceForm .sellerExtras summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 50px;
+  color: #4c36b2;
+  font-size: 14px;
+  font-weight: 650;
+}
+.invoiceForm .sellerExtras summary::-webkit-details-marker {
+  display: none;
+}
+.invoiceForm .sellerExtras summary small {
+  display: inline;
+  margin-left: 5px;
+  font-weight: 500;
+}
+.invoiceForm .sellerExtras summary svg {
+  width: 17px;
+  height: 17px;
+}
+.invoiceForm .sellerExtras[open] summary svg {
+  transform: rotate(180deg);
+}
+.invoiceForm .extraFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-block: 4px 16px;
 }
