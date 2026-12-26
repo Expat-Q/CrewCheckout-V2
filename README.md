@@ -1,6 +1,6 @@
 # CrewCheckout
 
-[Deploy privately on Vercel with Neon](docs/VERCEL.md)
+[Deploy on Vercel with Neon](docs/VERCEL.md)
 
 [Latest Worker and wallet review](docs/WORKER-REVIEW.md) · [First-visit exercise](judge/First-Visit.html)
 
@@ -8,7 +8,9 @@
 
 [Watch the 81-second walkthrough](judge/CrewCheckout-Demo.mp4) · [90-second judge guide](JUDGES.md) · [Check both ledger results](docs/PROOF.md) · [Stellar Hacks Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
-**No wallet required.** Download the source, unzip it and open [judge/CrewCheckout.html](judge/CrewCheckout.html) locally for the simulation. [Hosted testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) requires owner sign-in. The separate ledger evidence comes from SDK test signers.
+[Open CrewCheckout on Stellar Testnet](https://crew-checkout.vercel.app) and try practice without a wallet or password. Real Testnet orders require wallet verification.
+
+**Offline demo.** Download the source, unzip it and open [judge/CrewCheckout.html](judge/CrewCheckout.html) locally for the simulation. [Hosted testnet pilot](https://crewcheckout-stellar.cloudflare-d-8369.chatgpt.site) requires owner sign-in. The separate ledger evidence comes from SDK test signers.
 
 [![Courtyard Live’s payment screen showing both tickets settled for 10 test USDC](judge/Payment.jpg)](judge/CrewCheckout-Demo.mp4)
 
@@ -22,7 +24,7 @@ On Stellar Testnet, activate a new account with free test XLM if needed. Approve
 
 Open **My orders** with the same seller wallet to search loaded orders, share the leader link, duplicate an order or review a closed checkout. Renewing invalidates prior invites and requires fresh approvals. Duplicating creates a separate reference.
 
-Unused first attempts lose checkout details seven days after expiry. Reference and request identifiers remain reserved. Eligible cancelled or previously used expired orders move to the archive after 30 days and can be restored. Payment evidence and unresolved submissions are retained. The private host runs cleanup in batches on visits or health checks, so these are eligibility times. See [hosting notes](docs/HOSTED.md).
+Unused first attempts lose checkout details seven days after expiry. Reference and request identifiers remain reserved. Eligible cancelled or previously used expired orders move to the archive after 30 days and can be restored. Payment evidence and unresolved submissions are retained. Vercel runs cleanup in batches on checkout activity, health checks and a daily schedule, so these are eligibility times. See [hosting notes](docs/HOSTED.md).
 
 ## Who takes the risk on half a booking?
 

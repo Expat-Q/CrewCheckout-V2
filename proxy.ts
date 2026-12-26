@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 
-// The cron route authenticates its own Bearer token. Keep the pilot private
-// even on production domains that have no platform deployment protection.
+// Only Vercel production is public. Preview builds and local database pilots
+// retain their access gate. Wallet proofs and cron authorization live in the API.
 export function proxy(req: NextRequest) {
   if (req.nextUrl.pathname === '/api/cron') return NextResponse.next()
+  if (process.env.VERCEL_ENV === 'production') {
+    // Strip cached HTTP Basic credentials from browsers used during the pilot.
+    const headers = new Headers(req.headers)
+    headers.delete('authorization')
+    return NextResponse.next({ request: { headers } })
+  }
   const password = process.env.CREW_PILOT_PASSWORD
   if (!process.env.VERCEL && !process.env.DATABASE_URL && !password)
     return NextResponse.next()

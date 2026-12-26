@@ -1,4 +1,6 @@
-# Deploy CrewCheckout privately on Vercel
+# Deploy CrewCheckout on Vercel
+
+The production site is public when VERCEL_ENV is production. Visitors can use practice without signing in. Merchants and payers still verify their wallets. Protect individual invitation links.
 
 The Next.js app runs on Node 24 with PostgreSQL. The existing Cloudflare Worker uses its own D1 database. Keep both URLs separate. Finish existing orders on the site that issued them. This deployment starts fresh and does not import Cloudflare data, sessions or links.
 
@@ -12,11 +14,11 @@ The Next.js app runs on Node 24 with PostgreSQL. The existing Cloudflare Worker 
 | --- | --- |
 | DATABASE_URL | Neon pooled URL including its TLS settings. Keep it private. |
 | CREW_ORDER_KEY | 64 lowercase hexadecimal characters. Back this up before first use and keep it stable across deployments. The database checks its fingerprint. |
-| CREW_PILOT_PASSWORD | A separate random password, 20–128 printable ASCII characters without spaces. Testers sign in as **crew**. |
+| CREW_PILOT_PASSWORD | Only for private preview or local PostgreSQL testing. Ignored in production. Use 20–128 printable ASCII characters without spaces and username **crew**. |
 | CRON_SECRET | A third random secret for Vercel's daily request to /api/cron. |
 | CREW_VISIT_SWEEP | Set to 1 for recovery during visits. Defaults to 1 on Vercel. |
 
-Run this locally three times, once for each independent secret, and save the outputs in your password manager. Never use a wallet secret or a NEXT_PUBLIC_ prefix.
+Run this locally twice for production, once for each independent secret, and save the outputs in your password manager. Never use a wallet secret or a NEXT_PUBLIC_ prefix.
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
@@ -24,8 +26,8 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 ## Verify before sharing
 
-1. Visit /api/health on the new deployment. The first authenticated check installs [the schema](../postgres/schema.sql) automatically. Expect ready=true, storage=PostgreSQL and errors=0. initialized=false is normal before the first order. If a check fails, confirm the connection, role and original key. Do not reseed a live database.
-2. In a fresh browser profile, check that the site prompts for the pilot login. The shared password controls entry. Each merchant and payer still verifies a separate wallet. Use trusted testers only. Never embed the password in an invite URL.
+1. Visit /api/health on the new deployment. The first check installs [the schema](../postgres/schema.sql) automatically. Expect ready=true, storage=PostgreSQL and errors=0. initialized=false is normal before the first order. If a check fails, confirm the connection, role and original key. Do not reseed a live database.
+2. In a fresh browser profile, open the production site and practice without entering a password. Check that the seller history requires wallet verification. Never post an invitation publicly.
 3. Create a small Testnet order. Open My orders in a second profile with the same seller wallet. Verify that the order survived. Share the leader link, assign individual invites and sign with separate Testnet wallets. Match the receipt hash and exact merchant balance change before recording delivery.
 4. Verify /api/cron rejects unauthenticated requests. [Vercel sends the configured bearer secret](https://vercel.com/docs/cron-jobs/manage-cron-jobs) on the daily production run. Check function logs for a successful run.
 
