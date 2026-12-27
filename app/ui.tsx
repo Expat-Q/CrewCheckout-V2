@@ -1,33 +1,25 @@
 import { useRef, useEffect, useState } from 'react'
-import {
-  X,
-  Copy,
-  Check,
-  Clock3,
-  UsersRound,
-  Ticket,
-  ExternalLink,
-} from 'lucide-react'
-import { Art } from './art'
-import { type Share, money, short, issuer, decimal } from './core'
+import { X, Copy, Check, ExternalLink } from 'lucide-react'
 
+import { money, issuer, decimal } from './core'
+
+export function Mark() {
+  return (
+    <svg
+      viewBox="0 0 54 40"
+      width="44"
+      height="34"
+      aria-hidden="true"
+      fill="currentColor"
+    >
+      <path d="M1 36 12 8h13L14 36zM17 36 30 4H18l1-3h17L22 36zM26 36 39 4h14L40 36z" />
+    </svg>
+  )
+}
 export function Logo() {
   return (
     <span className="logo">
-      <svg viewBox="0 0 42 36" width="40" height="35" fill="none">
-        <path
-          stroke="#6643f2"
-          strokeWidth="7.6"
-          strokeLinecap="round"
-          d="M26 7.5A13 13 0 1 0 26 28.5"
-        />
-        <path
-          stroke="#9276ff"
-          strokeWidth="7.6"
-          strokeLinecap="round"
-          d="M37 11a9 9 0 1 0 0 14"
-        />
-      </svg>
+      <Mark />
       CrewCheckout
     </span>
   )
@@ -125,69 +117,6 @@ export function CopyButton({
     </button>
   )
 }
-export function Pass({
-  title,
-  total,
-  shares,
-  time,
-  mini = false,
-}: {
-  title: string
-  total: string
-  shares: Share[]
-  time: string
-  mini?: boolean
-}) {
-  return (
-    <div className="ticket">
-      <div className="poster">
-        <Art />
-        <span>
-          <Ticket /> Order summary
-        </span>
-        <h2>{title || 'Your order'}</h2>
-      </div>
-      <div className="stub">
-        <div className="spread">
-          <div>
-            <small>Total amount</small>
-            <div className={'price ' + (total.length > 10 ? 'compact' : '')}>
-              {money(total)} <em>USDC</em>
-            </div>
-          </div>
-          <div className="meta">
-            <span>
-              <UsersRound />
-              {shares.length ? shares.length + ' people' : '1–5 people'}
-            </span>
-            <span>
-              <Clock3 />
-              {time}
-            </span>
-          </div>
-        </div>
-      </div>
-      {!mini && (
-        <>
-          <div className="cut" />
-          <div className="distribution">
-            {shares.map((s, i) => (
-              <div key={i} className="spread">
-                <span className="person">
-                  <Avatar i={i} name={s.name} />
-                  {s.name || 'Person ' + (i + 1)}
-                </span>
-                <strong>
-                  {money(s.amount)} <small>USDC</small>
-                </strong>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
 const records = [
   [
     'Mixed payment',
@@ -267,5 +196,36 @@ export function Records() {
         Inspect transaction <ExternalLink />
       </a>
     </>
+  )
+}
+
+export function OrderPaper({
+  title,
+  merchant,
+  reference,
+  total,
+  preview = false,
+}: {
+  title: string
+  merchant: string
+  reference: string
+  total: string
+  preview?: boolean
+}) {
+  return (
+    <div className="orderPaper">
+      <div>
+        {preview && <small>PREVIEW</small>}
+        <Mark />
+        <p>{merchant || 'Seller'}</p>
+        <h2>{title || 'Your order'}</h2>
+        <small>{reference}</small>
+        <div className="spread">
+          <b>Order total</b>
+          <b>{total ? money(total) + ' USDC' : '—'}</b>
+        </div>
+        {preview && <p>Pay in full or split with friends</p>}
+      </div>
+    </div>
   )
 }

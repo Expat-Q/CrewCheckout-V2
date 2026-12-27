@@ -23,7 +23,7 @@ const app = await build({
   },
   write: false,
   outdir: 'out',
-  loader: { '.woff2': 'dataurl' },
+  loader: { '.webp':'dataurl', '.woff2': 'dataurl' },
 })
 const [js, css] = ['js', 'css'].map(
   (ext) => app.outputFiles.find((x) => x.path.endsWith('.' + ext)).text,

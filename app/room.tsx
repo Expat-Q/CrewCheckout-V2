@@ -8,7 +8,6 @@ import {
   UsersRound,
   Wallet,
   Clock3,
-  Ticket,
 } from 'lucide-react'
 import {
   call,
@@ -23,8 +22,8 @@ import {
   type Share,
 } from './core'
 import { authorized } from './identity'
-import { Dialog, Avatar } from './ui'
-import { Art } from './art'
+import { Dialog, Avatar, OrderPaper } from './ui'
+
 import { Invitation, LeaderShare } from './invites'
 import { Payment, fee, type Selection } from './group-payment'
 import { Allocation, useOwnShare, OwnShareChoice } from './group-allocation'
@@ -982,6 +981,11 @@ export default function Room({
           )}
           {done && (
             <div className="receiptNext">
+              {contribution?.spent && (
+                <strong className="personalTotal">
+                  You paid {contribution.spent} {contribution.asset}
+                </strong>
+              )}
               <b>
                 {v.title} · {v.reference}
               </b>
@@ -993,10 +997,9 @@ export default function Room({
                 <p>
                   {contribution?.spent && (
                     <>
-                      Your share · {money(contribution.amount)} USDC. You paid{' '}
-                      {contribution.spent} {contribution.asset}
+                      Your share · {money(contribution.amount)} USDC
                       {contribution.asset === 'XLM'
-                        ? ' against a maximum of ' + contribution.cap + ' XLM'
+                        ? ' · Spending limit: ' + contribution.cap + ' XLM'
                         : ''}
                       .{' '}
                       {receiptIndex === 0 && v.fee
@@ -1967,27 +1970,12 @@ export default function Room({
           )}
         </section>
         <aside>
-          <div className="ticket">
-            <div className="poster">
-              <Art />
-              <span>
-                <Ticket />
-                Order summary
-              </span>
-              <h2>{v.title}</h2>
-            </div>
-            <div className="stub">
-              <small>{mine ? 'Order total' : 'Order reference'}</small>
-              {mine ? (
-                <div className="price">
-                  {money(v.total)} <em>USDC</em>
-                </div>
-              ) : (
-                <b>{v.reference}</b>
-              )}
-              <p>{v.seller}</p>
-            </div>
-          </div>
+          <OrderPaper
+            title={v.title}
+            merchant={v.seller}
+            reference={v.reference}
+            total={v.total}
+          />
           <div className="box details">
             <b>Order details</b>
             {running && !elapsed && (

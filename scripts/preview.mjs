@@ -13,7 +13,7 @@ const out = await build({
   minify: true,
   write: false,
   outdir: 'out',
-  loader: { '.woff2': 'dataurl' },
+  loader: { '.webp': 'dataurl', '.woff2': 'dataurl' },
   plugins: [
     {
       name: 'offline',
@@ -30,12 +30,20 @@ const out = await build({
   ],
 })
 const file = (ext) => out.outputFiles.find((f) => f.path.endsWith(ext)).text
-const notices = ['inter', 'manrope']
-  .map((n) =>
-    readFileSync('node_modules/@fontsource-variable/' + n + '/LICENSE', 'utf8'),
-  )
-  .join('\n')
-  .replaceAll('--', '—')
+const notices =
+  readFileSync(
+    'node_modules/@fontsource/instrument-serif/LICENSE',
+    'utf8',
+  ).replaceAll('--', '—') +
+  ['inter', 'manrope']
+    .map((n) =>
+      readFileSync(
+        'node_modules/@fontsource-variable/' + n + '/LICENSE',
+        'utf8',
+      ),
+    )
+    .join('\n')
+    .replaceAll('--', '—')
 writeFileSync(
   'CrewCheckout-Preview.html',
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CrewCheckout • Preview</title><style>' +

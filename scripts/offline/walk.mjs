@@ -152,6 +152,14 @@ async function live() {
       const history = () => admin.locator('a[href="#history"]').last().click()
       await history()
       const search = admin.getByPlaceholder('Search by title or reference')
+      await admin.getByRole('link', { name: 'Overview' }).click()
+      await admin.getByText('Payments received').waitFor()
+      await admin
+        .locator('.summaryOrder')
+        .filter({ hasText: 'Courtyard Sessions' })
+        .first()
+        .waitFor()
+      await admin.getByRole('link', { name: 'View all' }).click()
       await search.fill('Courtyard')
       await click(admin, 'Share link')
       assert.equal(
@@ -262,9 +270,13 @@ async function live() {
             await click(leader, 'Pay in XLM')
             await click(leader, 'Get live quote')
             const maximum = leader.getByLabel('Maximum spend in XLM')
-            for (const [choice,amount] of [['Exact','3'],['+1%','3.03'],['+5%','3.15']]) {
-              await click(leader,choice)
-              assert.equal(Number(await maximum.inputValue()),Number(amount))
+            for (const [choice, amount] of [
+              ['Exact', '3'],
+              ['+1%', '3.03'],
+              ['+5%', '3.15'],
+            ]) {
+              await click(leader, choice)
+              assert.equal(Number(await maximum.inputValue()), Number(amount))
             }
             await maximum.fill('10')
           }

@@ -4,14 +4,14 @@
   line-height: 1.45;
   border-radius: 14px;
   padding: 12px 15px;
-  border: 1px solid #e2ddfc;
-  background: #f8f7ff;
-  color: #4d486b;
+  border: 1px solid #e6efdd;
+  background: #f3f6ed;
+  color: #50635b;
   overflow-wrap: anywhere;
 }
 .walletReadiness strong {
   display: block;
-  color: #231e40;
+  color: #142e27;
   margin-bottom: 4px;
 }
 .walletReadiness .checkIssue {
@@ -19,7 +19,7 @@
 }
 .walletReadiness summary,
 .testSteps a {
-  color: #5039ba;
+  color: #24614d;
   cursor: pointer;
   font-weight: 600;
 }
@@ -63,11 +63,11 @@
 .walletReadiness .walletAction {
   margin: 10px 0 4px;
   padding-top: 10px;
-  border-top: 1px solid #ded9f8;
+  border-top: 1px solid #e6efdd;
 }
 .walletReadiness .walletAction p {
   margin: 6px 0 10px;
-  color: #50496b;
+  color: #50635b;
   font-size: 14px;
 }
 .walletReadiness .walletAction button.primary {

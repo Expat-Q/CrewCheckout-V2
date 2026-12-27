@@ -1,6 +1,10 @@
 'use client'
 import { useEffect, useState, useRef } from 'react'
 import {
+  LayoutDashboard,
+  ShoppingBag,
+  FilePlus2,
+  FlaskConical,
   Wallet,
   ArrowRight,
   RefreshCw,
@@ -13,14 +17,25 @@ import {
   ArchiveRestore,
 } from 'lucide-react'
 import { Logo, Dialog, Records } from './ui'
-import { wallet, call, short, money, divide, type View } from './core'
+import {
+  wallet,
+  call,
+  short,
+  money,
+  divide,
+  decimal,
+  units,
+  type View,
+} from './core'
 import { LeaderShare } from './invites'
 import { authorized } from './identity'
+import { WalletCheck } from './wallet-check'
 import Landing from './landing'
 import Room from './room'
 import Seller, { type Fields } from './seller'
 import { Guide, Setup } from './guide'
 import './workspace.css'
+import './paper.css'
 
 export type Connect = () => Promise<string | undefined>
 export function openOrder(data: { id: string; admin: string }) {
@@ -70,13 +85,140 @@ function status(o: Order) {
     )[o.status] || o.status
   )
 }
+function Welcome({ addr, connect }: { addr: string; connect: Connect }) {
+  const [issue, report] = useState('Checking')
+  return (
+    <section className="welcome">
+      <div>
+        <div className="eyebrow">Merchant setup</div>
+        <h1>
+          Your first <i>payment link.</i>
+        </h1>
+        <p>
+          Connect the wallet where you want to receive USDC. Then set a price
+          and share one link with your buyer.
+        </p>
+        <WalletCheck
+          key={addr}
+          connect={connect}
+          asset="receive"
+          address={addr}
+          amount=""
+          report={report}
+        />
+        <a
+          className={addr && !issue ? 'primary' : 'text violet'}
+          href="#create"
+        >
+          {addr && !issue ? 'Set the order total' : 'Enter order details first'}{' '}
+          <ArrowRight />
+        </a>
+      </div>
+      <div className="pocket" aria-hidden="true">
+        <div></div>
+        <div></div>
+        <span>
+          <Wallet /> CrewCheckout
+        </span>
+      </div>
+    </section>
+  )
+}
+function Overview({
+  orders,
+  more,
+  view,
+  busy,
+}: {
+  orders: Order[]
+  more: boolean
+  view: (o: Order) => void
+  busy: boolean
+}) {
+  const paid = orders.filter((o) => o.status === 'settled' && !o.uncertain)
+  const total = paid.reduce((sum, o) => sum + units(o.total), 0n)
+  const [whole, fraction = ''] = decimal(total).split('.')
+  const ready = paid.filter((o) => !o.delivered && !o.archived)
+  const checking = orders.filter((o) => o.uncertain || o.status === 'pending')
+  const recent = orders.filter((o) => !o.archived).slice(0, 5)
+  if (!orders.length)
+    return (
+      <div className="card">
+        <h2>Create your first payment link</h2>
+        <p>Set one total. Your customer chooses how to split it.</p>
+        <a className="primary" href="#create">
+          Create a payment link <ArrowRight />
+        </a>
+      </div>
+    )
+  return (
+    <>
+      <div className="insights">
+        <section>
+          <h2>Payments received</h2>
+          <strong>
+            {whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.
+            {fraction.padEnd(2, '0')} USDC
+          </strong>
+          <p>
+            {paid.length} confirmed ·{' '}
+            {more ? 'Latest ' + orders.length + ' orders' : 'All orders'}{' '}
+            including archived
+          </p>
+        </section>
+        <section>
+          <h2>Needs attention</h2>
+          {ready.length > 0 && (
+            <button disabled={busy} onClick={() => view(ready[0])}>
+              {ready.length} ready for delivery <ArrowRight />
+            </button>
+          )}
+          {checking.length > 0 && (
+            <button disabled={busy} onClick={() => view(checking[0])}>
+              {checking.length} awaiting confirmation <ArrowRight />
+            </button>
+          )}
+          {!ready.length && !checking.length && (
+            <p>No payments to check in this view.</p>
+          )}
+          {more && <a href="#history">Check older orders →</a>}
+        </section>
+      </div>
+      <div className="spread">
+        <h2>Recent orders</h2>
+        <a href="#history">View all →</a>
+      </div>
+      {!recent.length && (
+        <p>All loaded orders are archived. Open My orders to view them.</p>
+      )}
+      {recent.map((o) => (
+        <button
+          key={o.id}
+          disabled={busy}
+          className="summaryOrder"
+          onClick={() => view(o)}
+        >
+          <b>
+            {o.title}
+            <small>{o.reference}</small>
+          </b>
+          <span>{money(o.total)} USDC</span>
+          <small>{status(o)}</small>
+          <ArrowRight />
+        </button>
+      ))}
+    </>
+  )
+}
 function History({
+  overview,
   addr,
   connect,
   duplicate,
 }: {
   addr: string
   connect: Connect
+  overview: boolean
   duplicate: (d: Fields) => void
 }) {
   const [listed, owner] = useState(''),
@@ -260,13 +402,25 @@ function History({
       <div className="intro spread">
         <div>
           <div className="eyebrow">Seller workspace</div>
-          <h1>Payment links</h1>
+          <h1>{overview ? 'Overview' : 'Payment links'}</h1>
         </div>
         <a href="#create" className="dark">
           <Plus /> New order
         </a>
       </div>
-      <div className="card historyCard">
+      {visible && overview && (
+        <Overview
+          orders={orders}
+          more={more}
+          busy={busy}
+          view={(o) => perform(() => act(o, 'view'))}
+        />
+      )}
+      <div
+        className={
+          visible && overview ? 'overviewFeedback' : 'card historyCard'
+        }
+      >
         {!visible ? (
           <>
             <h2>Find your payment links</h2>
@@ -284,58 +438,74 @@ function History({
           </>
         ) : (
           <>
-            <div className="linkToolbar">
-              <label>
-                <Search />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  placeholder="Search by title or reference"
-                  aria-label="Search by title or reference"
-                  maxLength={100}
-                />
-              </label>
+            {overview ? (
               <button
-                className="sub"
+                className="text"
                 disabled={busy}
                 onClick={() => perform(() => load('refresh'))}
               >
-                <RefreshCw />
-                Refresh
+                <RefreshCw /> Refresh overview
               </button>
-            </div>
-            <div className="linkFilter" role="group" aria-label="Order status">
-              {[
-                'All',
-                'Active',
-                'Checking',
-                'Paid',
-                'Expired',
-                'Closed',
-                'Archived',
-              ].map((f) => (
-                <button
-                  key={f}
-                  aria-pressed={filter === f}
-                  onClick={() => choose(f)}
+            ) : (
+              <>
+                <div className="linkToolbar">
+                  <label>
+                    <Search />
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(e) => search(e.target.value)}
+                      placeholder="Search by title or reference"
+                      aria-label="Search by title or reference"
+                      maxLength={100}
+                    />
+                  </label>
+                  <button
+                    className="sub"
+                    disabled={busy}
+                    onClick={() => perform(() => load('refresh'))}
+                  >
+                    <RefreshCw />
+                    Refresh
+                  </button>
+                </div>
+                <div
+                  className="linkFilter"
+                  role="group"
+                  aria-label="Order status"
                 >
-                  {f}
-                </button>
-              ))}
-            </div>
-            <small>
-              {more
-                ? 'Showing ' +
-                  orders.length +
-                  ' recent orders. Load more to search older links. '
-                : ''}
-              {filter === 'Archived'
-                ? 'Archived orders stay recoverable until the retention deadline.'
-                : 'All excludes archived orders.'}{' '}
-              Unused expired links lose their details after 7 days. Paid
-              receipts are kept.
-            </small>
+                  {[
+                    'All',
+                    'Active',
+                    'Checking',
+                    'Paid',
+                    'Expired',
+                    'Closed',
+                    'Archived',
+                  ].map((f) => (
+                    <button
+                      key={f}
+                      aria-pressed={filter === f}
+                      onClick={() => choose(f)}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  {more
+                    ? 'Showing ' +
+                      orders.length +
+                      ' recent orders. Load more to search older links. '
+                    : ''}
+                  {filter === 'Archived'
+                    ? 'Archived orders stay recoverable until the retention deadline.'
+                    : 'All excludes archived orders.'}{' '}
+                  Unused expired links lose their details after 7 days. Paid
+                  receipts are kept.
+                </small>
+              </>
+            )}
           </>
         )}
         <div ref={report} aria-live="polite">
@@ -354,7 +524,7 @@ function History({
           )}
           {notice && <p>{notice}</p>}
         </div>
-        {visible && (
+        {visible && !overview && (
           <div aria-busy={busy}>
             {!matches.length && (
               <p>
@@ -549,15 +719,15 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
             : undefined,
       )
       const saved =
-        ['', '#home', '#steps', '#questions'].includes(next) &&
+        ['', '#home', '#steps', '#uses', '#questions'].includes(next) &&
         history.state?.landing
-      if (!saved && !['#steps', '#questions'].includes(next))
+      if (!saved && !['#steps', '#uses', '#questions'].includes(next))
         window.scrollTo(0, 0)
       requestAnimationFrame(() => {
         if (location.hash !== next) return
         if (saved && Number.isFinite(saved.y)) {
           const trigger = Array.from(
-            document.querySelectorAll<HTMLElement>('.front [data-route]'),
+            document.querySelectorAll<HTMLElement>('.paperHome [data-route]'),
           ).find(
             (el) =>
               el.dataset.route === saved.from && el.getClientRects().length,
@@ -567,12 +737,13 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
           return
         }
         const t = document.querySelector<HTMLElement>(
-          ['#steps', '#questions'].includes(next) ? next : 'main h1',
+          ['#steps', '#uses', '#questions'].includes(next) ? next : 'main h1',
         )
         if (t) {
           t.tabIndex = -1
           t.focus({ preventScroll: true })
-          if (next === '#steps' || next === '#questions') t.scrollIntoView()
+          if (next === '#steps' || next === '#uses' || next === '#questions')
+            t.scrollIntoView()
         }
       })
     }
@@ -660,20 +831,53 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
     reset((x) => x + 1)
     location.hash = 'create'
   }
-  if (['', '#home', '#steps', '#questions'].includes(route))
+  if (['', '#home', '#steps', '#uses', '#questions'].includes(route))
     return <Landing start={start} offline={offline} />
   const liveRoom = /^#(pay|lead|order)\//.test(route)
   const payer = role !== undefined && role >= 0
   const demo = !!draft || offline
   const room = !!draft || liveRoom
+  const merchant =
+    !room &&
+    !offline &&
+    ['#create', '#history', '#overview', '#setup'].includes(route)
   return (
     <>
-      <header className="workspace">
+      <header className={merchant ? 'workspace business' : 'workspace'}>
         <div className="workbar">
           <a href="#home" aria-label="CrewCheckout home">
             <Logo />
           </a>
-          {!room && (
+          {merchant && (
+            <nav aria-label="Merchant">
+              <a
+                href="#overview"
+                aria-current={route === '#overview' ? 'page' : undefined}
+              >
+                <LayoutDashboard />
+                Overview
+              </a>
+              <a
+                href="#history"
+                aria-current={route === '#history' ? 'page' : undefined}
+              >
+                <ShoppingBag />
+                My orders
+              </a>
+              <a
+                href="#create"
+                aria-current={route === '#create' ? 'page' : undefined}
+              >
+                <FilePlus2 />
+                New order
+              </a>
+              <button onClick={() => open('records')}>
+                <FlaskConical />
+                Examples
+              </button>
+            </nav>
+          )}
+          {!room && !merchant && (
             <nav aria-label="Merchant">
               <a
                 aria-current={route === '#create' ? 'page' : undefined}
@@ -694,7 +898,7 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
           )}
           <div className="rightBar">
             <span className="mode">
-              {demo ? 'Practice · No funds' : 'Stellar testnet'}
+              {demo ? 'Practice · No funds' : 'Stellar Testnet · No real funds'}
             </span>
             {!demo && (
               <button className="dark" onClick={() => open('wallet')}>
@@ -766,8 +970,11 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
             addr={addr}
             back={back}
           />
-        ) : route === '#history' && !offline ? (
+        ) : route === '#setup' && !offline ? (
+          <Welcome addr={addr} connect={connect} />
+        ) : (route === '#history' || route === '#overview') && !offline ? (
           <History
+            overview={route === '#overview'}
             addr={addr}
             connect={connect}
             duplicate={(fields) => {

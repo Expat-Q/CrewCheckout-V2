@@ -346,7 +346,7 @@ export function WalletCheck(
             payer ? (
               'Enable test USDC, then fund your balance. You can also choose XLM.'
             ) : (
-              'One more step to receive payments.'
+              'Allow this wallet to receive test USDC. This does not add funds.'
             )
           ) : current.error ? (
             <span className="checkIssue">{current.error}</span>

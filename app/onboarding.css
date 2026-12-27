@@ -11,7 +11,7 @@
   margin-top: 9px;
 }
 .deviceHelp a {
-  color: #5039ba;
+  color: #24614d;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -25,7 +25,7 @@
   padding-left: 20px;
 }
 .limitReview {
-  border-top: 1px solid #ded9f8;
+  border-top: 1px solid #e6efdd;
   padding-top: 10px;
 }
 .marginChoices {
@@ -40,6 +40,6 @@
   gap: 4px;
 }
 .marginChoices button[aria-pressed='true'] {
-  background: #5039ba;
+  background: #24614d;
   color: white;
 }

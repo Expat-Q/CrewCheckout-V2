@@ -13,7 +13,7 @@ import { type Connect } from './checkout'
 import { type View, money, units } from './core'
 import { WalletCheck, checkFunds } from './wallet-check'
 import { authorized } from './identity'
-import { Coin, Pass, Dialog } from './ui'
+import { Coin, OrderPaper, Dialog } from './ui'
 
 const intervals = [15, 30, 60, 120, 1440]
 const names = ['15 minutes', '30 minutes', '1 hour', '2 hours', '24 hours']
@@ -392,7 +392,7 @@ export default function Seller({
             ? 'Review the copied details. This order gets a new reference and link. No buyers or approvals carry over.'
             : offline
               ? 'Review the sample order, then try paying as the customer.'
-              : 'Check your wallet, enter the order details, then sign to create a link. Your customer can pay alone or split with friends.'}
+              : 'Set one total. Your buyer can pay in full or split it with friends.'}
         </p>
       </div>
       <div className="grid sellerGrid">
@@ -643,29 +643,16 @@ export default function Seller({
           </div>
         </form>
         <aside>
-          <div className="previewHead spread">
-            <h2>Payment request</h2>
-            <span className="pill">Preview</span>
-          </div>
-          {problems.total ? (
-            <div className="invoiceReady" role="status">
-              {total
-                ? 'Check the total before review.'
-                : 'Enter a price to preview the request.'}
-            </div>
-          ) : (
-            <Pass
-              title={title.trim() || 'Your order'}
-              shares={[]}
-              mini
-              total={total}
-              time={time}
-            />
+          <OrderPaper
+            preview
+            merchant={seller}
+            title={title.trim()}
+            total={problems.total ? '' : total}
+            reference={reference}
+          />
+          {problems.total && total && (
+            <p role="status">Check the total before review.</p>
           )}
-          <div className="orderMeta">
-            <span>{seller || 'Seller'}</span>
-            <b>{reference}</b>
-          </div>
           <div className="note">
             <UsersRound />
             <div>
