@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react'
 import {
-  ArrowRight,
+  Link2,
+  UsersRound,
+  ReceiptText,
+  Check,
   ArrowUpRight,
   Play,
   Plus,
@@ -9,9 +12,9 @@ import {
   X,
   ChevronDown,
 } from 'lucide-react'
-import { Logo, Pass, Records, Dialog } from './ui'
-import { Valley } from './valley'
-import { divide } from './core'
+import { Logo, Mark, Records, Dialog } from './ui'
+
+import { divide, units, money } from './core'
 
 const questions = [
   [
@@ -20,7 +23,7 @@ const questions = [
   ],
   [
     'Who sends the invitations?',
-    'The seller sends a private link to one customer. That customer can pay in full or split the bill. To split, add your name and each friend’s name. Choose Pay my share beside your name and send each friend their own invitation.',
+    'The seller sends a private link to one customer. That customer can pay in full or split the bill. The organizer adds each payer, chooses whether to take a share and sends each friend a private invitation.',
   ],
   [
     'I already have a link. Where do I join?',
@@ -54,19 +57,17 @@ const questions = [
 export default function Landing({
   start,
   offline,
+  hosted,
 }: {
+  hosted: boolean
   start: (count: number) => void
   offline: boolean
 }) {
-  const [count, change] = useState(2)
+  const [count, change] = useState(3)
   const [receipt, inspect] = useState(false)
   const [menu, expand] = useState(false)
-  const shares = (count === 2 ? ['4', '6'] : divide('10', count)).map(
-    (amount, i) => ({
-      amount,
-      name: ['Ada', 'Tobi', 'Amara', 'Jay', 'Zainab'][i],
-    }),
-  )
+  const [amount, setAmount] = useState('300')
+  const shares = units(amount) >= BigInt(count) ? divide(amount, count) : []
   useEffect(() => {
     if (!menu) return
     const nav = document.getElementById('home-links')!
@@ -99,6 +100,7 @@ export default function Landing({
       from,
       y: window.scrollY,
       count,
+      amount,
       open: Array.from(document.querySelectorAll('#questions details')).map(
         (el) => el.hasAttribute('open'),
       ),
@@ -112,9 +114,10 @@ export default function Landing({
       const saved = history.state?.landing
       if (
         !saved ||
-        !['', '#home', '#steps', '#questions'].includes(location.hash)
+        !['', '#home', '#steps', '#uses', '#questions'].includes(location.hash)
       )
         return
+      if (typeof saved.amount === 'string') setAmount(saved.amount)
       if (Number.isInteger(saved.count) && saved.count >= 2 && saved.count <= 5)
         change(saved.count)
       document
@@ -147,7 +150,7 @@ export default function Landing({
   }
   return (
     <div
-      className="front"
+      className="paperHome"
       onClickCapture={markReturn}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && menu) {
@@ -156,8 +159,8 @@ export default function Landing({
         }
       }}
     >
-      <header className="topline">
-        <div className="wrap">
+      <header className="mast">
+        <div className="frame">
           <a
             href="#home"
             aria-label="CrewCheckout home"
@@ -168,26 +171,44 @@ export default function Landing({
           >
             <Logo />
           </a>
-          <div
-            className={'homeLinks' + (menu ? ' expanded' : '')}
+          <nav
+            className={menu ? 'shown' : ''}
             id="home-links"
-            role="navigation"
             aria-label="Main"
           >
             <button data-route="walk" onClick={() => scroll('steps')}>
               How it works
             </button>
-            <button onClick={records}>Testnet examples</button>
+            <button data-route="uses" onClick={() => scroll('uses')}>
+              Use cases
+            </button>
             <button data-route="faq" onClick={() => scroll('questions')}>
               FAQ
             </button>
-          </div>
+            {hosted ? (
+              <a href="/sandbox">
+                Sandbox <ArrowUpRight />
+              </a>
+            ) : (
+              <button onClick={records}>
+                Sandbox <ArrowUpRight />
+              </button>
+            )}
+          </nav>
           <a
-            className="launch"
+            className="signin"
+            href={
+              offline ? '#create' : (hosted ? '/sandbox' : '') + '#overview'
+            }
             data-route="orders"
-            href={offline ? '#create' : '#history'}
           >
-            {offline ? 'Seller demo' : 'Seller orders'} <ArrowUpRight />
+            {offline ? 'Seller demo' : 'Seller orders'}
+          </a>
+          <a
+            className="solid"
+            href={offline ? '#create' : (hosted ? '/sandbox' : '') + '#setup'}
+          >
+            Get started <ArrowUpRight />
           </a>
           <button
             className="navToggle"
@@ -201,152 +222,241 @@ export default function Landing({
           </button>
         </div>
       </header>
-      <main className="homeBody">
-        <section className="sky">
-          <Valley />
-          <div className="heroWords">
-            <div className="stellarLabel">
-              <span />
-              Stellar Testnet{offline ? ' · Practice mode' : ''}
-            </div>
+      <main>
+        <section className="frame lead">
+          <div>
             <h1>
-              Pay together.
+              One order.
               <br />
-              <span>Settle once.</span>
+              <i>Everyone</i> pays.
             </h1>
             <p>
-              Send one payment link. Your buyer can pay in full or split the
-              cost with friends. They pay in USDC or XLM from separate wallets.
-              You receive the full amount in USDC or nothing.
+              Send one link. Friends pay their shares from separate wallets. You
+              receive the full amount in USDC.
             </p>
-            <div className="heroButtons">
-              <a className="primary" data-route="sell" href="#create">
-                Create a payment link <ArrowRight />
-              </a>
-              <button
-                className="practice"
-                data-route="demo"
-                onClick={() => start(2)}
+            <div className="heroActions">
+              <a
+                className="solid"
+                data-route="sell"
+                href={hosted ? '/sandbox#create' : '#create'}
               >
+                Create a payment link <ArrowUpRight />
+              </a>
+              <button data-route="demo" onClick={() => start(2)}>
                 <Play /> Walk through a sale
               </button>
             </div>
-            <p className="inviteHint">
-              Invited? Open your private link to see your share.{' '}
-              <a data-route="buyer" href="#buyer">
-                Try the buyer demo
-              </a>
-            </p>
+            <small>
+              {offline ? 'Practice mode' : 'Stellar Testnet'} · No real funds
+            </small>
+          </div>
+          <div
+            className="papers"
+            role="img"
+            aria-label="Example receipt. Ada, Tobi and Zainab each paid 100 USDC for a 300 USDC stay."
+          >
+            {[0, 1].map((n) => (
+              <div className="foil" key={n}>
+                <svg
+                  viewBox="0 0 160 280"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth=".55"
+                  aria-hidden="true"
+                >
+                  {Array.from({ length: 48 }, (_, i) => (
+                    <ellipse
+                      key={i}
+                      cx="80"
+                      cy="140"
+                      rx={40 + i * 0.75}
+                      ry="121"
+                      transform={'rotate(' + (i * 2 - 40) + ' 80 140)'}
+                    />
+                  ))}
+                </svg>
+                <div className="bars" />
+              </div>
+            ))}
+            <div className="slip">
+              <Mark />
+              <strong>Weekend in Lagos</strong>
+              <span>Coastline Stays</span>
+              <div>
+                {['Ada', 'Tobi', 'Zainab'].map((n) => (
+                  <div key={n}>
+                    {n}
+                    <span>100 USDC</span>
+                  </div>
+                ))}
+              </div>
+              <b>
+                Total <span>300 USDC</span>
+              </b>
+              <em>
+                PAID <Check />
+              </em>
+              <div className="bars" />
+            </div>
           </div>
         </section>
-        <section id="steps" className="walk wrap">
-          <article>
-            <div className="eyebrow">How it works</div>
-            <h2>
-              One booking.
-              <br />
-              Everyone chips in.
-            </h2>
-            <ol>
-              <li>
-                <b>The merchant sets the price</b>
-                <p>
-                  The seller sends the organizer one link for two tickets
-                  costing 10 test USDC.
-                </p>
-              </li>
-              <li>
-                <b>The organizer assigns the shares</b>
-                <p>
-                  Ada takes 4 USDC. Tobi covers the other 6 in XLM and sets his
-                  own spending limit. Each receives a private link.
-                </p>
-              </li>
-              <li>
-                <b>Each buyer joins, then signs</b>
-                <p>
-                  Joining reserves no funds. Once signing starts, each buyer has
-                  up to five minutes to approve. A failed payment may still cost
-                  a network fee.
-                </p>
-              </li>
-            </ol>
-            <button className="text violet" onClick={records}>
-              Explore testnet examples <ArrowUpRight />
-            </button>
-          </article>
-          <div className="trySplit">
-            <div className="spread">
-              <b>Try a split</b>
-              <div className="people">
-                <button
-                  aria-label="Remove a person"
-                  disabled={count === 2}
-                  onClick={() => change(count - 1)}
-                >
-                  <Minus />
-                </button>
-                <span aria-live="polite">{count} people</span>
-                <button
-                  aria-label="Add a person"
-                  disabled={count === 5}
-                  onClick={() => change(count + 1)}
-                >
-                  <Plus />
-                </button>
+        <section id="steps">
+          <div className="frame thirds">
+            <article>
+              <Link2 />
+              <h2>Send one link</h2>
+              <p>Set the total and send one checkout link to your buyer.</p>
+            </article>
+            <article>
+              <UsersRound />
+              <h2>Let friends split</h2>
+              <p>
+                Your buyer can pay alone or invite friends to pay in USDC or
+                XLM.
+              </p>
+            </article>
+            <article>
+              <ReceiptText />
+              <h2>Get paid</h2>
+              <p>
+                Everyone signs together. Once confirmed, you receive one
+                complete payment.
+              </p>
+            </article>
+          </div>
+        </section>
+        <section className="frame ideas" id="uses">
+          <h2>Made for group bookings</h2>
+          <div className="thirds">
+            {['Group stays', 'Events', 'Shared dining'].map((name, i) => (
+              <button
+                key={name}
+                onClick={() => {
+                  setAmount(['300', '120', '90'][i])
+                  change([3, 4, 5][i])
+                  document.getElementById('splitAmount')?.focus()
+                }}
+              >
+                <span className="photo" />
+                {name} <ArrowUpRight />
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="calc">
+          <div className="frame">
+            <div>
+              <h2>Try a split</h2>
+              <div className="knobs">
+                <label>
+                  <input
+                    id="splitAmount"
+                    aria-label="Total in USDC"
+                    inputMode="decimal"
+                    value={amount}
+                    maxLength={20}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                  USDC
+                </label>
+                <div>
+                  <button
+                    aria-label="Remove a person"
+                    disabled={count === 2}
+                    onClick={() => change(count - 1)}
+                  >
+                    <Minus />
+                  </button>
+                  {count} people
+                  <button
+                    aria-label="Add a person"
+                    disabled={count === 5}
+                    onClick={() => change(count + 1)}
+                  >
+                    <Plus />
+                  </button>
+                </div>
               </div>
             </div>
-            <Pass
-              title="Courtyard Sessions"
-              shares={shares}
-              time="30 minutes"
-              total="10"
-            />
-            <button
-              className="primary"
-              data-route="group"
-              onClick={() => start(count)}
-            >
-              Try this group <ArrowRight />
-            </button>
+            <output aria-live="polite">
+              {shares.length ? (
+                <>
+                  <span>
+                    {shares.map((x, i) => (
+                      <b key={i}>{x} USDC</b>
+                    ))}
+                  </span>
+                  <strong>You receive {money(amount)} USDC</strong>
+                </>
+              ) : (
+                'Enter a positive amount for all shares.'
+              )}
+            </output>
           </div>
         </section>
-        <section id="questions">
-          <div className="wrap faq">
-            <article>
-              <div className="eyebrow">FAQ</div>
-              <h2>Before you pay</h2>
-            </article>
-            <div>
-              {questions.map(([title, body]) => (
-                <details key={title}>
-                  <summary>
-                    {title}
-                    <ChevronDown />
-                  </summary>
-                  <p>{body}</p>
-                </details>
-              ))}
-            </div>
+        <section id="questions" className="frame answers">
+          <h2>Before you start</h2>
+          <div>
+            {questions.map(([title, body]) => (
+              <details key={title}>
+                <summary>
+                  {title}
+                  <ChevronDown />
+                </summary>
+                <p>{body}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+        <section className="outro">
+          <div className="frame">
+            <h2>
+              Ready for your <i>first order?</i>
+            </h2>
+            <a href={hosted ? '/sandbox#create' : '#create'} className="solid">
+              Create a payment link <ArrowUpRight />
+            </a>
           </div>
         </section>
       </main>
-      <footer className="wrap">
-        <a href="#home" onClick={() => window.scrollTo(0, 0)}>
+      <footer className="frame">
+        <a href="#home">
           <Logo />
         </a>
-        <span>Stellar testnet · No real funds</span>
+        <a href="#buyer" data-route="buyer">
+          Try the buyer demo
+        </a>
+        {hosted ? (
+          <a href="/mainnet">Mainnet · Closed</a>
+        ) : (
+          <button onClick={records}>Testnet examples</button>
+        )}
         <a
-          className="text violet"
           data-route="footer"
-          href={offline ? '#create' : '#history'}
+          href={offline ? '#create' : (hosted ? '/sandbox' : '') + '#history'}
         >
           {offline ? 'Seller demo' : 'Seller orders'} <ArrowUpRight />
         </a>
       </footer>
       {receipt && (
-        <Dialog title="Testnet examples" close={() => inspect(false)}>
-          <Records />
+        <Dialog title="Sandbox" close={() => inspect(false)}>
+          <p>
+            Explore checkout without real funds. Practice on one device or use
+            separate wallets on Stellar Testnet.
+          </p>
+          <a className="primary" href={hosted ? '/sandbox#create' : '#create'}>
+            {offline ? 'Create a practice order' : 'Create a testnet order'}
+          </a>
+          <button className="sub" onClick={() => start(2)}>
+            Practice without a wallet
+          </button>
+          <a className="text violet" href="#buyer">
+            Try the buyer demo →
+          </a>
+          <details>
+            <summary>Testnet examples</summary>
+            <Records />
+          </details>
         </Dialog>
       )}
     </div>

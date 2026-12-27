@@ -1,0 +1,72 @@
+.dialogBody .privateDelivery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dialogBody .privateDelivery .inviteURL {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--pine);
+  padding: 10px;
+  border: 1px dashed var(--border);
+  background: var(--bg);
+}
+.dialogBody .privateDelivery .shareWays button {
+  min-height: 46px;
+  justify-content: center;
+}
+.privateDelivery details {
+  border-block: 1px solid var(--border);
+  padding: 8px 0;
+}
+.privateDelivery summary {
+  cursor: pointer;
+  color: var(--pine);
+  font-weight: 700;
+  padding: 9px 0;
+}
+.privateDelivery summary svg {
+  vertical-align: middle;
+  margin-inline: 5px;
+}
+.dialogBody .privateDelivery .qr {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+}
+.dialogBody .inviteSummary {
+  background: var(--sage);
+  color: var(--pine);
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.dialogBody .inviteSummary b {
+  font-size: 1.1rem;
+}
+.crewSpace .allocation .payerLine {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.crewSpace .allocation .splitSum {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--pine);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.crewSpace .allocation .options button[aria-pressed='true'] {
+  background: var(--pine);
+  color: white;
+}
+.dialogBody .privateDelivery .inviteURL:focus {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

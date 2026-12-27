@@ -1,3 +1,4 @@
+import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
 // Single-operation, Testnet-only helper. Never accept a payment envelope.
 import {
   Asset,
@@ -35,6 +36,7 @@ async function account(address: string) {
 let minute = 0,
   used = 0
 export async function POST(req: Request) {
+  if (!canUseTestnet()) return unavailable()
   const host = req.headers.get('host'),
     src = req.headers.get('origin')
   if (

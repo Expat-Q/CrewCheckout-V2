@@ -18,6 +18,7 @@ node -r "$root/scripts/offline/horizon.cjs" node_modules/.bin/next start -H 127.
 server=$!
 sleep 2
 kill -0 "$server"
+node "$root/scripts/offline/design.mjs" "$port"
 node "$root/scripts/offline/walk.mjs" "$port"
 node "$root/scripts/offline/walk.mjs" "$port" --solo
 node "$root/scripts/offline/walk.mjs" "$port" --organizer

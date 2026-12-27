@@ -1,0 +1,25 @@
+body:has(.locked) {
+  background: #faf9f3;
+  color: #073e34;
+}
+main.locked {
+  max-width: 540px;
+  margin: 14vh auto;
+  text-align: center;
+}
+.locked h1 {
+  margin: 24px 0 16px;
+  font:
+    normal 46px/1.1 Georgia,
+    serif;
+}
+.locked span {
+  font-weight: 700;
+}
+.locked .primary {
+  background: #073e34;
+  margin: 24px auto 12px;
+  color: white;
+  padding: 14px 22px;
+  border-radius: 9px;
+}

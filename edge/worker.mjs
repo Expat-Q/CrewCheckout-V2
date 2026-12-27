@@ -135,9 +135,19 @@ async function respond(req, env) {
 }
 export default {
   async scheduled(event, env) {
+    if (
+      env.CREW_ENVIRONMENT !== undefined &&
+      env.CREW_ENVIRONMENT !== 'sandbox'
+    )
+      return
     await sweep(env)
   },
   async fetch(req, env, ctx) {
+    if (
+      env.CREW_ENVIRONMENT !== undefined &&
+      env.CREW_ENVIRONMENT !== 'sandbox'
+    )
+      return json({ error: 'Payments disabled' }, 503)
     try {
       // Sites has no cron binding. Also process due work on private visits.
       // lastSweep reports an actual sweep, whether visit or cron triggered.

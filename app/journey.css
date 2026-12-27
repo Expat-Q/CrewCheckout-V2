@@ -41,7 +41,7 @@
 }
 .crewSpace .groupSummary summary {
   cursor: pointer;
-  color: #5636c4;
+  color: #24614d;
 }
 .crewSpace .groupHeading h1 {
   overflow-wrap: anywhere;
@@ -68,4 +68,32 @@
   .crewSpace .room.openRoom .orderTerms[open] {
     padding-bottom: 10px;
   }
+}
+.crewSpace .room .paymentCheck {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #e3cb98;
+  background: #fff7e5;
+  color: #523a0e;
+}
+.crewSpace .paymentCheck button {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+.crewSpace .room .inviteHintLine {
+  margin: 0 0 12px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+.crewSpace .room .member[data-own='yes'] {
+  background: var(--sage);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.crewSpace .room .member[data-own='yes'] .sub {
+  background: white;
+  border-color: var(--pine);
+  color: var(--pine);
 }

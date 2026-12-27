@@ -7,10 +7,12 @@ import {
   Link2,
   Copy,
   Check,
+  QrCode,
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { money, short, type Share } from './core'
 import { Dialog } from './ui'
+import './sharing.css'
 
 export function deliveryMode() {
   const host = location.hostname.toLowerCase().replace(/\.$/, '')
@@ -46,14 +48,15 @@ function PrivateShare({
   function copy(value: string, label: string) {
     return (
       <button
-        className="sub"
+        className={label === 'Copy link' ? 'primary' : 'sub'}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value)
+            warn('')
             mark(label)
             report?.(label === 'Copy reminder' ? 'Reminder copied' : 'Copied')
           } catch {
-            window.prompt('Copy this private message', value)
+            window.prompt('Copy for ' + name, value)
           }
         }}
       >
@@ -82,34 +85,19 @@ function PrivateShare({
     )
   const canShare = !local && typeof navigator.share === 'function'
   return (
-    <>
-      {!local && (
-        <div className="qr">
-          <QRCodeSVG
-            value={url}
-            size={212}
-            level="M"
-            marginSize={4}
-            title={'Private link for ' + name}
-          />
-        </div>
-      )}
-      <code className="inviteURL">{url}</code>
+    <div className="privateDelivery">
       <p className="localNote">
-        {local
-          ? 'Local test only. Open the link in another browser profile on this computer.'
-          : 'Send directly to ' +
-            name +
-            ' or show this QR code in person. Verify ' +
-            location.host +
-            ' when opening it. Keep this link out of group chats.'}
+        {local ? (
+          'Local test only. Open in another browser profile on this computer.'
+        ) : (
+          <>
+            Only for <bdi>{name}</bdi>. Keep this link out of group chats.
+          </>
+        )}
       </p>
-      {!local && reminder && (
-        <small>
-          Scanning opens the checkout. Buyers still need a browser with Varial
-          to join and later sign.
-        </small>
-      )}
+      <code className="inviteURL" tabIndex={0}>
+        {url}
+      </code>
       <div className="shareWays">
         {copy(url, 'Copy link')}
         {canShare ? (
@@ -118,6 +106,7 @@ function PrivateShare({
             onClick={async () => {
               try {
                 await navigator.share({ title: 'CrewCheckout', text, url })
+                warn('')
                 mark('Shared')
                 report?.('Shared')
               } catch (e) {
@@ -133,15 +122,37 @@ function PrivateShare({
           copy(text + '\n' + url, 'Copy message')
         )}
       </div>
-      {reminder && copy(reminder + '\n' + url, 'Copy reminder')}
+
       {copied && (
         <small role="status">
-          {copied === 'Shared' ? 'Share sheet completed.' : 'Copied locally.'}{' '}
-          Delivery is unconfirmed.
+          {copied === 'Shared'
+            ? 'Share sheet closed. Confirm delivery with ' + name + '.'
+            : 'Copied. Paste it into a private chat with ' + name + '.'}
         </small>
       )}
       {error && <p role="alert">{error}</p>}
-    </>
+      {!local && (
+        <details>
+          <summary>
+            <QrCode /> Show QR code
+          </summary>
+          <div className="qr">
+            <QRCodeSVG
+              value={url}
+              size={212}
+              level="M"
+              marginSize={4}
+              title={'Private link for ' + name}
+            />
+          </div>
+          <small>
+            Show only to <bdi>{name}</bdi>. Check that the link opens{' '}
+            {location.host}. Payers need a desktop browser with Varial to sign.
+          </small>
+        </details>
+      )}
+      {reminder && copy(reminder + '\n' + url, 'Copy reminder')}
+    </div>
   )
 }
 export function LeaderShare({
@@ -226,18 +237,19 @@ export function Invitation({
         ? 'Joined'
         : expected
           ? 'Reserved for ' + short(expected)
-          : 'Send only to ' + name + '. The first wallet to join claims it.'
+          : 'The first eligible wallet to join claims this share.'
   return (
     <Dialog
       title={confirm ? 'Replace this invite?' : 'Invite ' + name}
-      close={() => !busy && close()}
+      close={close}
     >
       {confirm ? (
         <>
           <p>
             This disables {name}’s current link and clears their wallet
-            selection. Their amount and wallet restriction stay the same. Other
-            invitations stay valid.
+            selection. Their share and any wallet restriction stay the same.
+            Other invitations stay valid. Send the new link to {name} so they
+            can join.
           </p>
           <button className="primary" disabled={busy} onClick={replace}>
             {busy ? 'Replacing…' : 'Replace private link'}
@@ -256,6 +268,10 @@ export function Invitation({
               {expected ? <LockKeyhole /> : <Link2 />}
               {hint}
             </span>
+            <small>
+              {locked ? 'Sign by ' : 'Join before '}
+              {deadline}
+            </small>
           </div>
           {url ? (
             <>
@@ -266,14 +282,12 @@ export function Invitation({
                 report={report}
                 reminder={share.signed ? undefined : 'Reminder · ' + text}
               />
-              <small>
-                Send again using the same link. Copying or sharing does not
-                confirm that a person opened it.
-              </small>
-              <small>
-                If this is your share, close this window and select your name
-                under “Are you paying too?”
-              </small>
+              {!locked && !share.address && !share.joined && (
+                <small>
+                  Is this your share? Close this window and choose your name
+                  under “Are you paying too?”
+                </small>
+              )}
             </>
           ) : (
             <>

@@ -1,0 +1,51 @@
+import { ArrowRight, Play, Wallet } from 'lucide-react'
+import { Logo, Records } from './ui'
+import './sandbox.css'
+
+export function SandboxHome() {
+  return (
+    <div className="lab">
+      <header>
+        <a href="/">
+          <Logo />
+        </a>
+        <a href="/mainnet">Mainnet · Closed</a>
+      </header>
+      <main>
+        <small>Stellar Testnet · No real funds</small>
+        <h1>Try CrewCheckout</h1>
+        <p>Choose a walkthrough or bring your own test wallets.</p>
+        <div className="labChoices">
+          <section>
+            <Play aria-hidden="true" />
+            <h2>Practice without a wallet</h2>
+            <p>
+              Play the seller and both buyers on one device. No transaction is
+              submitted.
+            </p>
+            <a className="primary" href="#demo/2">
+              Walk through a sale <ArrowRight />
+            </a>
+            <a href="#buyer">Open a sample invitation →</a>
+          </section>
+          <section>
+            <Wallet aria-hidden="true" />
+            <h2>Test with wallets</h2>
+            <p>
+              Use Varial on Stellar Testnet. Each buyer needs a separate wallet
+              to join and sign.
+            </p>
+            <a className="primary" href="#setup">
+              Set up a test order <ArrowRight />
+            </a>
+            <a href="#overview">Manage test orders →</a>
+          </section>
+        </div>
+        <details>
+          <summary>View recorded testnet transactions</summary>
+          <Records />
+        </details>
+      </main>
+    </div>
+  )
+}

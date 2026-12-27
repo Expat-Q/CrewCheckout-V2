@@ -23,7 +23,7 @@
 }
 .mode {
   font-weight: 570;
-  color: #545169;
+  color: #50635b;
   gap: 7px;
   font-size: 13px;
 }
@@ -32,8 +32,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #6952f1;
-  box-shadow: 0 0 0 4px #f0ecff;
+  background: #24614d;
+  box-shadow: 0 0 0 4px #f3f6ed;
 }
 .workbar nav {
   gap: 22px;
@@ -80,7 +80,7 @@
   padding: 18px 7px 19px;
   gap: 16px;
   font-size: 13px;
-  color: #535369;
+  color: #50635b;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
@@ -128,9 +128,9 @@ main h1[tabindex='-1']:focus,
   outline: none;
 }
 .front .heroButtons .practice {
-  border: 1px solid #d7d2ec;
+  border: 1px solid #cadac7;
   background: #ffffffd9;
-  color: #292446;
+  color: #142e27;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -147,7 +147,7 @@ main h1[tabindex='-1']:focus,
 }
 .front .heroWords .inviteHint {
   font-size: 13px;
-  color: #463c65;
+  color: #073e34;
   font-weight: 520;
   margin-top: 17px;
 }
@@ -205,9 +205,6 @@ main h1[tabindex='-1']:focus,
   }
   .sellerIntro {
     margin-bottom: 18px;
-  }
-  .workbar:has(.dark) .mode {
-    display: none;
   }
 }
 @media (max-width: 540px) {
@@ -307,14 +304,14 @@ main h1[tabindex='-1']:focus,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: #f0edff;
-  border-top: 1px solid #ebe7fc;
+  background: #f3f6ed;
+  border-top: 1px solid #e6efdd;
   padding: 8px max(18px, calc((100% - 1118px) / 2));
   font-size: 13px;
-  color: #48397d;
+  color: #073e34;
 }
 .roleLine button {
-  color: #4b30c1;
+  color: #24614d;
   font-weight: 650;
   min-height: 32px;
 }
@@ -325,17 +322,17 @@ main h1[tabindex='-1']:focus,
   display: grid;
   gap: 10px;
   padding-left: 20px;
-  color: #505167;
+  color: #50635b;
 }
 .setupBox b {
   display: block;
-  background: #f1efff;
+  background: #f3f6ed;
   padding: 14px;
   border-radius: 14px;
-  color: #423699;
+  color: #073e34;
 }
 .orderStep {
-  color: #553bce;
+  color: #24614d;
   font-weight: 620;
 }
 .historyList button > span {
@@ -357,7 +354,7 @@ main h1[tabindex='-1']:focus,
 }
 .front .inviteHint a {
   font-weight: 700;
-  color: #4226a2;
+  color: #073e34;
   text-decoration: underline;
   text-underline-offset: 3px;
   white-space: nowrap;
@@ -384,15 +381,15 @@ main h1[tabindex='-1']:focus,
 .handoffReview {
   padding: 14px 16px;
   border-radius: 14px;
-  border: 1px solid #dfdef1;
-  background: #f9f9ff;
+  border: 1px solid #e6efdd;
+  background: #f3f6ed;
   overflow-wrap: anywhere;
   min-width: 0;
 }
 .splitReview p,
 .handoffReview p {
   margin-top: 5px;
-  color: #494863;
+  color: #50635b;
   font-size: 0.875rem;
 }
 .splitReview ol {
@@ -401,7 +398,7 @@ main h1[tabindex='-1']:focus,
 }
 .splitReview li {
   padding: 8px 0;
-  border-top: 1px solid #dedfea;
+  border-top: 1px solid #cadac7;
 }
 .splitReview li > div {
   display: flex;
@@ -412,14 +409,14 @@ main h1[tabindex='-1']:focus,
 .splitReview small,
 .splitReview code {
   font-size: 0.8125rem;
-  color: #55556f;
+  color: #50635b;
 }
 .splitReview li::marker {
   font-weight: 600;
-  color: #6442c6;
+  color: #24614d;
 }
 .assetInfo {
-  border: 1px solid #e0dff1;
+  border: 1px solid #e6efdd;
   background: white;
   border-radius: 12px;
   min-width: 0;
@@ -429,7 +426,7 @@ main h1[tabindex='-1']:focus,
 .assetInfo summary {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #4d35b0;
+  color: #24614d;
   cursor: pointer;
   padding: 12px 0;
   min-height: 44px;
@@ -441,14 +438,14 @@ main h1[tabindex='-1']:focus,
   margin: 6px 0;
   padding: 8px;
   border-radius: 7px;
-  background: #efeff8;
+  background: #e6efdd;
 }
 .crewSpace .room .assetInfo p {
   margin-top: 0;
   font-size: 0.875rem;
 }
 body :is(button, a, select, input, summary):focus-visible {
-  outline: 3px solid #4830b5;
+  outline: 3px solid #24614d;
   outline-offset: 2px;
   box-shadow: 0 0 0 2px white;
 }
@@ -458,7 +455,7 @@ body button:disabled {
 body .options button:disabled,
 body .text:disabled {
   opacity: 1;
-  color: #66697c;
+  color: #24614d;
 }
 body .crewSpace .room .allocation :is(.allocLine, .allocHead) {
   grid-template-columns: 36px minmax(0, 1.65fr) minmax(96px, 1fr) 44px;
@@ -610,7 +607,7 @@ body .crewSpace .room .allocation .options button {
 }
 .deviceMove small {
   font-size: 0.8125rem;
-  color: #55536c;
+  color: #50635b;
 }
 .dialogBody .qr {
   max-width: 100%;
@@ -641,7 +638,7 @@ body .crewSpace .room .allocation .options button {
 .linkToolbar label svg {
   position: absolute;
   left: 14px;
-  color: #615c79;
+  color: #50635b;
 }
 .linkToolbar input {
   padding-left: 42px;
@@ -660,13 +657,13 @@ body .crewSpace .room .allocation .options button {
 .linkFilter button {
   padding: 8px 11px;
   border-radius: 9px;
-  color: #57546e;
+  color: #50635b;
   font-size: 13px;
   min-height: 38px;
 }
 .linkFilter button[aria-pressed='true'] {
-  background: #eeeaff;
-  color: #4825b2;
+  background: #e6efdd;
+  color: #073e34;
 }
 .linkRow {
   padding: 18px 0;
@@ -686,7 +683,7 @@ body .crewSpace .room .allocation .options button {
   margin-top: 6px;
 }
 .linkRow small.linkState {
-  color: #5534b4;
+  color: #24614d;
   font-weight: 650;
 }
 .linkRow small.linkPaid {

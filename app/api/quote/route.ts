@@ -1,8 +1,10 @@
+import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
 import { pilotLimits } from '../../../service/pilot-limits.mjs'
 import { quote } from '../../../service/stellar.mjs'
 export const runtime = 'nodejs'
 const permit = pilotLimits({ quote: 120 })
 export async function GET(req: Request) {
+  if (!canUseTestnet()) return unavailable()
   const site = req.headers.get('sec-fetch-site')
   if (site && site !== 'same-origin' && site !== 'none')
     return Response.json(

@@ -36,7 +36,7 @@
   gap: 6px;
   font-size: 13px;
   white-space: nowrap;
-  color: #5539b4;
+  color: #24614d;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -45,13 +45,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   border-radius: 15px;
-  background: linear-gradient(115deg, #f5f3ff, #f8f8fc);
+  background: linear-gradient(115deg, #f3f6ed, #f3f6ed);
   padding: 17px 20px;
-  color: #252045;
+  color: #142e27;
   overflow-wrap: anywhere;
 }
 .crewSpace .groupSummary > div:last-child {
-  border-top: 1px solid #e1dff2;
+  border-top: 1px solid #e6efdd;
   margin-top: 8px;
   padding-top: 12px;
   display: grid;
@@ -60,14 +60,14 @@
 }
 .crewSpace .groupSummary small {
   font-size: 13px;
-  color: #595475;
+  color: #50635b;
 }
 .crewSpace .price {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .crewSpace .feeNote {
-  border-left: 3px solid #c7baff;
+  border-left: 3px solid #cadac7;
   padding-left: 13px;
   font-size: 13px;
 }
@@ -102,7 +102,7 @@
 }
 .crewSpace details summary {
   cursor: pointer;
-  color: #5433c3;
+  color: #24614d;
   font-weight: 600;
 }
 .crewSpace details p,
@@ -137,7 +137,7 @@
 .crewSpace .allocHead {
   margin-bottom: -8px;
   font-size: 12px;
-  color: #5c5c7c;
+  color: #50635b;
   font-weight: 600;
 }
 .crewSpace .allocHead span:first-child {
@@ -158,7 +158,7 @@
 .crewSpace .allocation details {
   padding: 14px 16px;
   border-radius: 12px;
-  background: #f7f6ff;
+  background: #f3f6ed;
 }
 .crewSpace .allocation details p {
   font-size: 13px;
@@ -352,9 +352,9 @@
   gap: 6px;
   align-items: center;
   padding-bottom: 7px;
-  border-bottom: 3px solid #e6e5ee;
+  border-bottom: 3px solid #e6efdd;
   font-size: 13px;
-  color: #605e72;
+  color: #50635b;
   font-weight: 600;
 }
 .crewSpace .checkoutSteps span {
@@ -363,7 +363,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #f0eff5;
+  background: #e6efdd;
   font-size: 12px;
 }
 .crewSpace .checkoutSteps svg {
@@ -372,11 +372,11 @@
   stroke-width: 3;
 }
 .crewSpace .checkoutSteps [aria-current] {
-  color: #4d36ad;
-  border-color: #7054ed;
+  color: #24614d;
+  border-color: #24614d;
 }
 .crewSpace .checkoutSteps [aria-current] span {
-  background: #6346df;
+  background: #24614d;
   color: white;
 }
 .crewSpace .checkoutSteps .complete {
@@ -399,16 +399,16 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .crewSpace .handoff {
-  background: #f4f1ff;
+  background: #f3f6ed;
   border-radius: 16px;
   padding: 16px 18px;
-  color: #392479;
+  color: #073e34;
   display: grid;
   gap: 6px;
 }
 .crewSpace .handoff p {
   margin: 0;
-  color: #504866;
+  color: #50635b;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -440,13 +440,13 @@
   }
 }
 .crewSpace .walkLabel {
-  color: #605978;
+  color: #50635b;
   font-size: 13px;
   font-weight: 600;
 }
 .crewSpace .exploreDemo {
   font-size: 13px;
-  color: #51446a;
+  color: #50635b;
   margin-top: 14px;
 }
 .crewSpace .exploreDemo select {
@@ -492,7 +492,7 @@
   font-weight: 400;
 }
 .crewSpace .room .ownerChoice select {
-  border-color: #b8a8f4;
+  border-color: #cadac7;
 }
 .crewSpace .room .allocation {
   gap: 10px;
@@ -511,7 +511,7 @@
   margin-top: 0;
 }
 .crewSpace .room .payBar .payTo {
-  color: #4f368f;
+  color: #073e34;
 }
 .crewSpace .room .publishSplit button {
   width: 100%;
@@ -536,7 +536,7 @@
   color: white;
 }
 .crewSpace .room :focus-visible {
-  outline: 3px solid #5944c8;
+  outline: 3px solid #24614d;
   outline-offset: 3px;
 }
 @media (max-width: 650px) {

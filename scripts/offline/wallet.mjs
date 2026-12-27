@@ -16,7 +16,7 @@ const out = await build({
   bundle: true,
   write: false,
   outdir: 'out',
-  loader: { '.woff2': 'dataurl' },
+  loader: { '.webp':'dataurl', '.woff2': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"' },
 })
 const get = (ext) => out.outputFiles.find((f) => f.path.endsWith(ext)).text

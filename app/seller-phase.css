@@ -18,8 +18,8 @@
 }
 .invoiceReady,
 .splitRecovery {
-  border: 1px solid #e4e0fc;
-  background: #f7f6ff;
+  border: 1px solid #e6efdd;
+  background: #f3f6ed;
   border-radius: 14px;
   padding: 15px 17px;
   font-size: 14px;
@@ -28,7 +28,7 @@
 .invoiceReady ul {
   padding-left: 18px;
   margin: 8px 0 0;
-  color: #504e66;
+  color: #50635b;
 }
 .invoiceReady li + li {
   margin-top: 6px;
@@ -49,7 +49,7 @@
   line-height: 1.45;
 }
 .invoiceReview dt {
-  color: #606079;
+  color: #50635b;
   font-size: 12px;
   margin-top: 8px;
 }
@@ -74,7 +74,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  color: #504e66;
+  color: #50635b;
   font-size: 13px;
   line-height: 1.5;
   font-weight: 500;
@@ -83,7 +83,7 @@
   width: 18px;
   height: 18px;
   flex: none;
-  accent-color: #6248df;
+  accent-color: #24614d;
   margin: 0;
 }
 .templateBtns {
@@ -103,10 +103,10 @@
   padding-left: 21px;
   font-size: 14px;
   line-height: 1.55;
-  color: #504e66;
+  color: #50635b;
 }
 .sellerSetup li::marker {
-  color: #4c36b2;
+  color: #24614d;
   font-weight: 700;
 }
 
@@ -121,7 +121,7 @@
   gap: 8px;
   cursor: pointer;
   min-height: 50px;
-  color: #4c36b2;
+  color: #24614d;
   font-size: 14px;
   font-weight: 650;
 }

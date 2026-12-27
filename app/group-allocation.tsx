@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { ArrowRight, Plus, X } from 'lucide-react'
 import { decimal, divide, money, units, type View, type Share } from './core'
 import { Avatar } from './ui'
+import './sharing.css'
 
 type Row = {
   id: number
@@ -90,10 +91,10 @@ export function OwnShareChoice({
         {planning
           ? own >= 0
             ? 'Enter your name in the row marked You. Only the others need links.'
-            : 'List only the people paying. Choose your row above to include yourself.'
+            : 'Add each payer below. If you’re paying too, choose your name here.'
           : own >= 0
             ? 'Pay your share here. Send the other links privately.'
-            : 'Paying too? Select your name above. Send each other payer a private link.'}
+            : 'Select your name above if you’re paying. Send one private link per friend.'}
       </small>
     </div>
   )
@@ -425,11 +426,11 @@ export function Allocation({
         </small>
       )}
       <div className="allocHead">
-        <span>People</span>
+        <span>Who’s paying?</span>
         <span>Share in USDC</span>
       </div>
       {rows.map((r, i) => (
-        <div key={r.id}>
+        <div className="payerLine" key={r.id}>
           {self === r.id && <span className="selfTag">You</span>}
           <div className="allocLine">
             <Avatar i={i} name={r.name || String(i + 1)} />
@@ -709,11 +710,17 @@ export function Allocation({
       )}
       {!demo && !hasExpected && (
         <small>
-          Names are labels. The first wallet to join claims each unrestricted
-          link.
+          Send each link privately. The first eligible wallet to join claims
+          that share.
         </small>
       )}
       {issue && <small role="alert">{issue}</small>}
+      {!demo && !amountIssue && diff === 0n && (
+        <div className="splitSum">
+          <span>{rows.length} shares</span>
+          <strong>Total · {money(view.total)} USDC</strong>
+        </div>
+      )}
       <div className="publishSplit">
         <button
           className="primary"
