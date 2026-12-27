@@ -1,0 +1,66 @@
+.firstLink p {
+  margin: 12px 0 20px;
+}
+.merchantOverview .insights {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.merchantOverview .insights h2 {
+  margin-bottom: 10px;
+}
+.merchantOverview .insights summary {
+  padding: 12px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+.merchantOverview details + details,
+.merchantOverview details button {
+  border-top: 1px solid #bdceb8;
+}
+.merchantOverview details button {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+}
+.merchantOverview details button:hover {
+  text-decoration: underline;
+}
+.merchantOverview details small {
+  display: block;
+}
+.merchantOverview .summaryOrder {
+  font-variant-numeric: tabular-nums;
+}
+.merchantOverview .summaryOrder > small {
+  justify-self: start;
+  font-weight: 650;
+}
+.merchantOverview .summaryOrder :is(.paidOrder, .checkingOrder) {
+  background: var(--sage);
+  color: var(--pine);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.merchantOverview .summaryOrder .checkingOrder {
+  background: #fff0c7;
+  color: #60430b;
+}
+@media (max-width: 700px) {
+  .merchantOverview .insights {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  .merchantOverview .insights section {
+    padding: 18px;
+  }
+  .merchantOverview .insights section + section {
+    grid-row: 1;
+  }
+  .merchantOverview .summaryOrder > small {
+    grid-column: 1/-1;
+  }
+  .merchantOverview .summaryOrder > span {
+    text-align: right;
+  }
+}

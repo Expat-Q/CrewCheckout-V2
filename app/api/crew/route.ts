@@ -1,3 +1,4 @@
+import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
 import { after } from 'next/server.js'
 import {
   environment,
@@ -47,6 +48,7 @@ async function readBody(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (!canUseTestnet()) return unavailable()
   const origin = req.headers.get('origin'),
     site = req.headers.get('sec-fetch-site')
   if (

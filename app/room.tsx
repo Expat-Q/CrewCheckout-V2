@@ -227,6 +227,7 @@ export default function Room({
     )
   }
   const [error, err] = useState('')
+  const [checkingSignature, checkSignature] = useState(false)
   const [notice, notify] = useState('')
   const [busy, wait] = useState(false)
   const [retry, again] = useState(0)
@@ -254,9 +255,14 @@ export default function Room({
   function accept(data: View) {
     if (data.serverTime) diff.current = data.serverTime - now()
     verified.current = true
+    checkSignature(false)
     report(undefined)
     retryAt.current = 0
     warn('')
+    if (data.status !== 'signing' || data.shares[data.me]?.signed)
+      err((message) =>
+        message?.startsWith('No signature accepted.') ? '' : message,
+      )
     set(data)
     tick(now() + diff.current)
   }
@@ -498,7 +504,7 @@ export default function Room({
     leader = v.me === -2
   const { status, shares } = view
   const allocating = status === 'allocating'
-  const pending = !!unresolved(view)
+  const pending = checkingSignature || !!unresolved(view)
   const open = status === 'open'
   const signing = status === 'signing' && !pending
   const done = status === 'settled'
@@ -654,7 +660,7 @@ export default function Room({
     action: string,
     fields: { shares?: Share[]; selection?: Selection } = {},
   ) {
-    if (busy || stale || elapsed) return
+    if (busy || stale || elapsed || checkingSignature) return
     if (!demo && !navigator.onLine) {
       if (polling)
         trouble('offline', 'Keep this link. We’ll refresh when you reconnect.')
@@ -669,6 +675,7 @@ export default function Room({
     wait(true)
     err('')
     notify('')
+    let sentSignature = false
     try {
       const key = { id, token }
       const terms = { attempt: view.attempt, reference: view.reference }
@@ -739,6 +746,7 @@ export default function Room({
         if (mismatch)
           throw Error('The payment terms changed. Contact the seller.')
         const signed = await approve(view, addr)
+        sentSignature = true
         data = await call('sign', { ...key, signed })
       } else if (['cancel', 'deliver', 'retry'].includes(action)) {
         const account = addr === view.merchant ? addr : await connect()
@@ -756,13 +764,25 @@ export default function Room({
       )
         openShare('#pay/' + id + '/' + data.invites[0])
     } catch (e) {
+      // An ambiguous response after approval is not a wallet rejection.
+      // Poll the existing order before allowing another signature.
+      const unconfirmed =
+        sentSignature &&
+        (!(e instanceof CheckoutError) ||
+          e.status === 0 ||
+          e.status === 408 ||
+          e.status >= 500)
+      if (unconfirmed) checkSignature(true)
       if (e instanceof CheckoutError && e.retryAfterMs && polling) pauseFor(e)
       else if (e instanceof CheckoutError && e.status === 410)
         trouble(
           'revoked',
           'This private link was replaced. Stop using this copy.',
         )
-      else err((e as Error).message)
+      else if (!unconfirmed)
+        err(
+          (e as Error).message || 'Check the payment status before continuing.',
+        )
     } finally {
       show('')
       wait(false)
@@ -1101,7 +1121,9 @@ export default function Room({
                       : 'Payment confirmed. You can deliver the order.'
                     : 'Your seller handles delivery.'
                   : pending
-                    ? 'Wait for confirmation before taking any further action.'
+                    ? checkingSignature
+                      ? 'We’re checking whether your signature arrived. Keep this page open.'
+                      : 'Waiting for a confirmed result. This page updates automatically.'
                     : !running || elapsed
                       ? 'Check the order status below.'
                       : admin
@@ -1357,7 +1379,7 @@ export default function Room({
             <p className="box">{v.message}</p>
           )}
           {pending ? (
-            <div className="box" role="status">
+            <div className="box paymentCheck" role="status">
               <b>
                 {admin ? 'Hold delivery. ' : ''}Do not pay again or create a
                 replacement.
@@ -1369,6 +1391,16 @@ export default function Room({
                     : 'All simulated approvals are in. In the live app, only a verified receipt confirms payment.'
                   : 'This order may still settle. Keep this reference and return here for the result.'}
               </p>
+              {!demo && !stale && polling && (
+                <button
+                  className="sub"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => again((x) => x + 1)}
+                >
+                  Check status
+                </button>
+              )}
               {v.lastChecked && (
                 <small>Last checked {date(v.lastChecked)}</small>
               )}
@@ -1670,6 +1702,11 @@ export default function Room({
             (open || signing || done) && (
               <>
                 <div className="progressBlock">
+                  {leader && open && !demo && !solo && !ready && (
+                    <p className="inviteHintLine">
+                      Share privately. Wait for “Joined” beside each name.
+                    </p>
+                  )}
                   <div className="spread">
                     <h2>{open && leader ? 'Invitations' : 'Group progress'}</h2>
                     <small role="status">
@@ -1683,7 +1720,13 @@ export default function Room({
                 </div>
                 {(!mine || signing) &&
                   shares.map((s, i) => (
-                    <div key={i} className="member">
+                    <div
+                      key={i}
+                      className="member"
+                      data-own={
+                        leader && !demo && i === own && open ? 'yes' : undefined
+                      }
+                    >
                       <div className="person">
                         <Avatar i={i} name={s.name} />
                         <div>
@@ -1901,7 +1944,22 @@ export default function Room({
           )}
           {error && (
             <div role="alert" ref={alertBox}>
-              {error}
+              {signing &&
+              mine &&
+              !mine.signed &&
+              !elapsed &&
+              error.startsWith('No signature accepted.') ? (
+                <>
+                  <b>Signature not accepted</b>
+                  <p>
+                    Check that Varial is using {short(mine.address || '')}.
+                    Review the payment, then select Sign with Varial again
+                    before time runs out.
+                  </p>
+                </>
+              ) : (
+                error
+              )}
             </div>
           )}
           {admin && running && !elapsed && !pending && (

@@ -57,7 +57,9 @@ const questions = [
 export default function Landing({
   start,
   offline,
+  hosted,
 }: {
+  hosted: boolean
   start: (count: number) => void
   offline: boolean
 }) {
@@ -183,18 +185,29 @@ export default function Landing({
             <button data-route="faq" onClick={() => scroll('questions')}>
               FAQ
             </button>
-            <button onClick={records}>
-              Sandbox <ArrowUpRight />
-            </button>
+            {hosted ? (
+              <a href="/sandbox">
+                Sandbox <ArrowUpRight />
+              </a>
+            ) : (
+              <button onClick={records}>
+                Sandbox <ArrowUpRight />
+              </button>
+            )}
           </nav>
           <a
             className="signin"
-            href={offline ? '#create' : '#overview'}
+            href={
+              offline ? '#create' : (hosted ? '/sandbox' : '') + '#overview'
+            }
             data-route="orders"
           >
             {offline ? 'Seller demo' : 'Seller orders'}
           </a>
-          <a className="solid" href={offline ? '#create' : '#setup'}>
+          <a
+            className="solid"
+            href={offline ? '#create' : (hosted ? '/sandbox' : '') + '#setup'}
+          >
             Get started <ArrowUpRight />
           </a>
           <button
@@ -222,7 +235,11 @@ export default function Landing({
               receive the full amount in USDC.
             </p>
             <div className="heroActions">
-              <a className="solid" data-route="sell" href="#create">
+              <a
+                className="solid"
+                data-route="sell"
+                href={hosted ? '/sandbox#create' : '#create'}
+              >
                 Create a payment link <ArrowUpRight />
               </a>
               <button data-route="demo" onClick={() => start(2)}>
@@ -396,7 +413,7 @@ export default function Landing({
             <h2>
               Ready for your <i>first order?</i>
             </h2>
-            <a href="#create" className="solid">
+            <a href={hosted ? '/sandbox#create' : '#create'} className="solid">
               Create a payment link <ArrowUpRight />
             </a>
           </div>
@@ -409,8 +426,15 @@ export default function Landing({
         <a href="#buyer" data-route="buyer">
           Try the buyer demo
         </a>
-        <button onClick={records}>Testnet examples</button>
-        <a data-route="footer" href={offline ? '#create' : '#history'}>
+        {hosted ? (
+          <a href="/mainnet">Mainnet · Closed</a>
+        ) : (
+          <button onClick={records}>Testnet examples</button>
+        )}
+        <a
+          data-route="footer"
+          href={offline ? '#create' : (hosted ? '/sandbox' : '') + '#history'}
+        >
           {offline ? 'Seller demo' : 'Seller orders'} <ArrowUpRight />
         </a>
       </footer>
@@ -420,7 +444,7 @@ export default function Landing({
             Explore checkout without real funds. Practice on one device or use
             separate wallets on Stellar Testnet.
           </p>
-          <a className="primary" href="#create">
+          <a className="primary" href={hosted ? '/sandbox#create' : '#create'}>
             {offline ? 'Create a practice order' : 'Create a testnet order'}
           </a>
           <button className="sub" onClick={() => start(2)}>

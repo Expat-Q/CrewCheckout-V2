@@ -1,4 +1,8 @@
 import Checkout from './checkout'
+import Mainnet from './mainnet/page'
+import { canUseTestnet } from '../service/deployment.mjs'
+
+export const dynamic = 'force-dynamic'
 export default function Page() {
-  return <Checkout />
+  return canUseTestnet() ? <Checkout hosted /> : <Mainnet />
 }

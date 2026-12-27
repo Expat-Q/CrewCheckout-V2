@@ -119,7 +119,7 @@ async function live() {
     p.getByRole('button', { name, exact: true }).click()
   try {
     const admin = await open(1360, m)
-    await admin.goto(url + '/#create')
+    await admin.goto(url + '/sandbox#create')
     await admin.locator('input[name=seller]').fill('Courtyard Live')
     await admin.locator('input[name=title]').fill('Courtyard Sessions')
     await admin.locator('input[name=total]').fill('10')

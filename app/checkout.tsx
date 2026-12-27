@@ -30,12 +30,14 @@ import {
 import { LeaderShare } from './invites'
 import { authorized } from './identity'
 import { WalletCheck } from './wallet-check'
+import { SandboxHome } from './sandbox-home'
 import Landing from './landing'
 import Room from './room'
 import Seller, { type Fields } from './seller'
 import { Guide, Setup } from './guide'
 import './workspace.css'
 import './paper.css'
+import './overview.css'
 
 export type Connect = () => Promise<string | undefined>
 export function openOrder(data: { id: string; admin: string }) {
@@ -138,21 +140,48 @@ function Overview({
   const paid = orders.filter((o) => o.status === 'settled' && !o.uncertain)
   const total = paid.reduce((sum, o) => sum + units(o.total), 0n)
   const [whole, fraction = ''] = decimal(total).split('.')
-  const ready = paid.filter((o) => !o.delivered && !o.archived)
-  const checking = orders.filter((o) => o.uncertain || o.status === 'pending')
+  const groups = [
+    {
+      label: 'ready for delivery',
+      hint: 'Open an order to record delivery after fulfilment.',
+      items: paid.filter((o) => !o.delivered && !o.archived),
+    },
+    {
+      label: 'awaiting confirmation',
+      hint: 'Hold delivery until payment is confirmed.',
+      items: orders.filter((o) => o.uncertain || o.status === 'pending'),
+    },
+    {
+      label: 'expiring within 10 minutes',
+      hint: 'Check progress before the link expires.',
+      items: orders
+        .filter(
+          (o) =>
+            !o.uncertain &&
+            !o.archived &&
+            ['allocating', 'open'].includes(o.status) &&
+            o.expires > o.serverTime &&
+            o.expires - o.serverTime <= 600,
+        )
+        .sort((a, b) => a.expires - b.expires),
+    },
+  ].filter((group) => group.items.length)
   const recent = orders.filter((o) => !o.archived).slice(0, 5)
   if (!orders.length)
     return (
-      <div className="card">
+      <div className="card firstLink">
         <h2>Create your first payment link</h2>
-        <p>Set one total. Your customer chooses how to split it.</p>
+        <p>
+          Set a total and send one link to your buyer. They can pay alone or
+          invite friends.
+        </p>
         <a className="primary" href="#create">
           Create a payment link <ArrowRight />
         </a>
       </div>
     )
   return (
-    <>
+    <div className="merchantOverview">
       <div className="insights">
         <section>
           <h2>Payments received</h2>
@@ -168,19 +197,26 @@ function Overview({
         </section>
         <section>
           <h2>Needs attention</h2>
-          {ready.length > 0 && (
-            <button disabled={busy} onClick={() => view(ready[0])}>
-              {ready.length} ready for delivery <ArrowRight />
-            </button>
-          )}
-          {checking.length > 0 && (
-            <button disabled={busy} onClick={() => view(checking[0])}>
-              {checking.length} awaiting confirmation <ArrowRight />
-            </button>
-          )}
-          {!ready.length && !checking.length && (
-            <p>No payments to check in this view.</p>
-          )}
+          {groups.map(({ label, hint, items }) => (
+            <details key={label}>
+              <summary>
+                {items.length} {label}
+              </summary>
+              <p>{hint}</p>
+              {items.map((o) => (
+                <button key={o.id} disabled={busy} onClick={() => view(o)}>
+                  <span>
+                    {o.title}
+                    <small>
+                      {o.reference} · {money(o.total)} USDC
+                    </small>
+                  </span>
+                  <ArrowRight aria-hidden="true" />
+                </button>
+              ))}
+            </details>
+          ))}
+          {!groups.length && <p>No action needed for these orders.</p>}
           {more && <a href="#history">Check older orders →</a>}
         </section>
       </div>
@@ -203,11 +239,21 @@ function Overview({
             <small>{o.reference}</small>
           </b>
           <span>{money(o.total)} USDC</span>
-          <small>{status(o)}</small>
-          <ArrowRight />
+          <small
+            className={
+              o.uncertain || o.status === 'pending'
+                ? 'checkingOrder'
+                : o.status === 'settled'
+                  ? 'paidOrder'
+                  : ''
+            }
+          >
+            {status(o)}
+          </small>
+          <ArrowRight aria-hidden="true" />
         </button>
       ))}
-    </>
+    </div>
   )
 }
 function History({
@@ -688,7 +734,15 @@ function example(count: number): View {
     ),
   }
 }
-export default function Checkout({ offline = false }: { offline?: boolean }) {
+export default function Checkout({
+  offline = false,
+  hosted = false,
+  sandbox = false,
+}: {
+  offline?: boolean
+  hosted?: boolean
+  sandbox?: boolean
+}) {
   const copy = useRef<Fields | undefined>(undefined)
   const [personal, selectPersonal] = useState('')
   const [route, go] = useState(''),
@@ -832,7 +886,11 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
     location.hash = 'create'
   }
   if (['', '#home', '#steps', '#uses', '#questions'].includes(route))
-    return <Landing start={start} offline={offline} />
+    return sandbox ? (
+      <SandboxHome />
+    ) : (
+      <Landing start={start} offline={offline} hosted={hosted} />
+    )
   const liveRoom = /^#(pay|lead|order)\//.test(route)
   const payer = role !== undefined && role >= 0
   const demo = !!draft || offline

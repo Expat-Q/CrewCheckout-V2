@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { canUseTestnet, unavailable } from './service/deployment.mjs'
 import { timingSafeEqual } from 'node:crypto'
 
 // Only Vercel production is public. Preview builds and local database pilots
 // retain their access gate. Wallet proofs and cron authorization live in the API.
 export function proxy(req: NextRequest) {
+  if (req.nextUrl.pathname.startsWith('/api/') && !canUseTestnet())
+    return unavailable()
   if (req.nextUrl.pathname === '/api/cron') return NextResponse.next()
   if (process.env.VERCEL_ENV === 'production') {
     // Strip cached HTTP Basic credentials from browsers used during the pilot.

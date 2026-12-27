@@ -1,3 +1,4 @@
+import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
 import { merchantCheck, payerCheck } from '../../../service/stellar.mjs'
 import { pilotLimits } from '../../../service/pilot-limits.mjs'
 import { units } from '../../../prototype/signatures.mjs'
@@ -5,6 +6,7 @@ export const runtime = 'nodejs'
 const permit = pilotLimits({ readiness: 120 })
 // A read-only snapshot. No order, invitation, challenge or secret is required.
 export async function POST(req: Request) {
+  if (!canUseTestnet()) return unavailable()
   const headers = new Headers({ 'Cache-Control': 'private, no-store' })
   const fail = (error: string, status: number) =>
     Response.json({ error }, { headers, status })

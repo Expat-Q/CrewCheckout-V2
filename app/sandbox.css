@@ -1,0 +1,75 @@
+.lab {
+  color: var(--pine);
+}
+.lab header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 6%;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.lab main {
+  max-width: 920px;
+  margin: 7vh auto;
+}
+.lab h1 {
+  font: normal clamp(40px, 5vw, 66px)/1 var(--book);
+  margin: 20px 0 10px;
+}
+.lab main > small {
+  background: #fff0c7;
+  color: #60430b;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.labChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  margin: 32px 0;
+}
+.labChoices section {
+  background: var(--sage);
+  border-radius: 14px;
+  padding: clamp(20px, 3vw, 34px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  align-items: flex-start;
+}
+.labChoices section + section {
+  background: white;
+  border: 1px solid var(--border);
+}
+.labChoices h2 {
+  font: normal 32px/1.1 var(--book);
+}
+.labChoices section > svg {
+  width: 32px;
+  height: 32px;
+}
+.labChoices .primary {
+  margin-top: auto;
+}
+.lab summary,
+.lab a {
+  cursor: pointer;
+  font-weight: 700;
+}
+.lab summary {
+  padding: 16px 0;
+}
+.lab p {
+  font-size: 16px;
+}
+@media (max-width: 700px) {
+  .labChoices {
+    grid-template-columns: 1fr;
+  }
+  .lab main {
+    margin: 32px auto;
+  }
+}
