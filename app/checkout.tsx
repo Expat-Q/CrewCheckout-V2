@@ -758,7 +758,7 @@ export default function Checkout({ offline = false }: { offline?: boolean }) {
           <Room
             key={(personal || route) + editor}
             openShare={selectPersonal}
-            fromSplit={!!personal}
+            leaderRoute={personal ? route : undefined}
             onRole={setRole}
             draft={draft}
             route={personal || route}

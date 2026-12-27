@@ -138,7 +138,7 @@ function GroupSteps({ view }: { view: View }) {
 export default function Room({
   draft,
   openShare,
-  fromSplit,
+  leaderRoute,
   onRole,
   route,
   back,
@@ -146,7 +146,7 @@ export default function Room({
   connect,
 }: {
   openShare: (path: string) => void
-  fromSplit: boolean
+  leaderRoute?: string
   onRole?: (me: number) => void
   draft?: View
   route: string
@@ -233,6 +233,9 @@ export default function Room({
   const [modal, show] = useState('')
   const [qr, select] = useState(0)
   const [, id, token] = route.split('/')
+  // Only the leader who opened a share in this tab retains coordination access.
+  const [role, parentId, parentToken] = (leaderRoute || '').split('/')
+  const fromSplit = role === '#lead' && parentId === id && !!parentToken
   const diff = useRef(0),
     version = useRef(0)
   const title = useRef<HTMLHeadingElement>(null)
@@ -668,9 +671,17 @@ export default function Room({
         track({})
         if (action === 'revise')
           notify('Old links revoked. Send a new invitation to each buyer.')
-      } else if (action === 'start')
-        data = await call(action, { ...key, revision: view.revision })
-      else if (action === 'requestChange') data = await call(action, key)
+      } else if (action === 'start') {
+        if (!ready || remaining < 90 || (!leader && !fromSplit)) return
+        const started = await call(action, {
+          id,
+          token: leader ? token : parentToken,
+          revision: view.revision,
+        })
+        // The leader response has no signing envelope. Keep the payer's view,
+        // including their own wallet and private invitation, throughout signing.
+        data = leader ? started : await call('get', key)
+      } else if (action === 'requestChange') data = await call(action, key)
       else if (action === 'leave' && mine) {
         const account = addr === mine.address ? addr : await connect()
         if (!account) return
@@ -788,9 +799,11 @@ export default function Room({
                         : ready
                           ? 'Ready for signatures'
                           : 'Invite your group'
-                      : !mine || joined(mine)
-                        ? 'Waiting for the group'
-                        : 'Your share, ' + mine.name
+                      : ready && fromSplit
+                        ? 'Ready to start signing'
+                        : !mine || joined(mine)
+                          ? 'Waiting for the group'
+                          : 'Your share, ' + mine.name
                   : mine && !mine.signed
                     ? 'Review & sign'
                     : 'Collecting signatures'
@@ -924,7 +937,8 @@ export default function Room({
                     : 'You’re the customer'
                   : solo
                     ? 'Paying in full'
-                    : 'Paying as ' + mine?.name}
+                    : (fromSplit ? 'Group leader · Paying as ' : 'Paying as ') +
+                      mine?.name}
             </b>
             <p>
               {done
@@ -942,7 +956,11 @@ export default function Room({
                         ? guided
                           ? 'Your 10 USDC order is ready. Follow the link to see how two friends pay from separate wallets.'
                           : 'Your order is ready. Send one link to your customer and keep this page for tracking.'
-                        : 'Follow this order here. Deliver only after payment is confirmed.'
+                        : signing
+                          ? 'Buyers are signing. Wait for Payment received before delivery.'
+                          : ready
+                            ? 'Everyone joined. The customer starts signing. Wait for payment confirmation.'
+                            : 'Buyers are joining. Keep this page open to track payment.'
                       : allocating
                         ? splitting
                           ? 'Include yourself if you’re paying. Each friend gets a separate link.'
@@ -965,32 +983,51 @@ export default function Room({
                                     : 'Each person gets a different private link. Open the first invitation.'
                                   : 'Send each friend only their own link. If you are paying, select your name first.'
                           : signing
-                            ? signed
-                              ? signed +
-                                ' of ' +
-                                shares.length +
-                                ' signed. Check your limit and approve the same payment.'
-                              : 'Check the seller and your share. Payment waits for every signature.'
+                            ? mine?.signed
+                              ? 'You’ve signed. Wait here for the remaining signatures and payment confirmation.'
+                              : signed
+                                ? signed +
+                                  ' of ' +
+                                  shares.length +
+                                  ' signed. Check your limit and approve the same payment.'
+                                : 'Check the seller and your share. Payment waits for every signature.'
                             : mine && joined(mine)
                               ? solo
-                                ? 'Continue to review your transaction.'
-                                : 'Keep this page open for signing.'
+                                ? 'Review the transaction, then sign with your wallet.'
+                                : fromSplit
+                                  ? ready
+                                    ? 'Everyone joined. Start signing to lock the split, then sign your share here. Everyone has up to five minutes.'
+                                    : 'Send any remaining invitations from checkout. When everyone joins, you can start signing here.'
+                                  : ready && !demo
+                                    ? 'Everyone joined. Wait for the group leader to start signing. Your wallet approval button will appear here.'
+                                    : 'Keep this page open. You’ll sign after everyone joins and the group leader starts signing.'
                               : solo
                                 ? 'Verify your wallet, then review and sign.'
                                 : guided && mine?.name === 'Tobi'
                                   ? 'Tobi has XLM. His 4 XLM limit protects him if the price changes. Joining moves no funds.'
                                   : 'This link is for your share only. Verify your wallet now. Return here to sign when everyone has joined.'}
             </p>
-            {fromSplit && (
+            {fromSplit && ready && mine && !elapsed && (
+              <button
+                className="primary nextInvite"
+                disabled={disabled || remaining < 90}
+                onClick={() => update('start')}
+              >
+                {busy
+                  ? 'Preparing payment…'
+                  : solo
+                    ? 'Review payment'
+                    : 'Start signing'}{' '}
+                <ArrowRight />
+              </button>
+            )}
+            {fromSplit && !solo && (
               <button
                 className="text violet"
                 disabled={busy}
                 onClick={() => openShare('')}
               >
-                {solo && open && mine && joined(mine)
-                  ? 'Continue to signing'
-                  : 'Back to checkout'}{' '}
-                <ArrowRight />
+                Back to checkout <ArrowRight />
               </button>
             )}
             {demo &&
@@ -1341,8 +1378,10 @@ export default function Room({
                       {solo
                         ? 'Continue to review and sign.'
                         : fromSplit
-                          ? 'Return to checkout to invite friends and start signing.'
-                          : 'Keep this page open. You’ll have up to five minutes to sign once everyone joins.'}
+                          ? ready
+                            ? 'Start signing above when everyone is online.'
+                            : 'Waiting for the remaining wallets.'
+                          : 'You’ll have up to five minutes to sign once signing starts.'}
                     </p>
                   </div>
                   <button

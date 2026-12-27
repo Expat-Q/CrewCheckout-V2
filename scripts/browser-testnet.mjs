@@ -205,7 +205,6 @@ async function live() {
       await click(leader, 'Connect wallet to join')
       await leader.getByLabel('I agree to pay the network fee').check()
       await click(leader, 'Join checkout')
-      await click(leader, 'Continue to signing')
       await click(leader, 'Review payment')
     } else {
       await click(leader, 'Split with friends')
@@ -222,14 +221,19 @@ async function live() {
       if (organizer)
         await leader.getByLabel('Your role in this order').selectOption('0')
       await click(leader, 'Create private invites')
+      const invitations = []
+      for (const [i, name] of names.entries()) {
+        if (organizer && i === 0) continue
+        await click(leader, 'Invite ' + name)
+        invitations[i] = await leader.locator('dialog .inviteURL').innerText()
+        await click(leader, 'Close')
+      }
 
       for (const [i, name] of names.entries()) {
         let p = leader
         if (organizer && i === 0) await click(leader, 'Pay my share · Ada')
         else {
-          await click(leader, 'Invite ' + name)
-          const link = await leader.locator('dialog .inviteURL').innerText()
-          await click(leader, 'Close')
+          const link = invitations[i]
           p = await open(i ? 390 : 1200, keys[i])
           await p.goto(link)
         }
@@ -246,11 +250,18 @@ async function live() {
           .locator('.groupHeading h1')
           .filter({ hasText: 'Waiting for the group' })
           .waitFor()
-        if (organizer && !i) await click(leader, 'Back to checkout')
+        assert.equal(
+          await p.getByRole('button', { name: 'Start signing' }).count(),
+          0,
+        )
         console.log('Wallet proof accepted for', name)
       }
       await click(leader, 'Start signing')
-      if (organizer) await click(leader, 'Sign my share · Ada')
+      if (organizer) {
+        assert.equal(leader.url(), leaderLink)
+        await leader.getByRole('button', { name: 'Sign with Varial' }).waitFor()
+        console.log('Started signing directly from the paying leader screen')
+      }
     }
     for (const p of buyers) await click(p, 'Sign with Varial')
     await admin

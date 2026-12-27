@@ -27,7 +27,8 @@ const networkPassphrase = Networks.TESTNET
 const digest = (t) => Buffer.from(t.hash()).toString('hex')
 async function live() {
   const solo = process.argv.includes('--solo')
-  const organizer = process.argv.includes('--organizer')
+  const direct = process.argv.includes('--direct')
+  const organizer = direct || process.argv.includes('--organizer')
   const [a, b, m] = Array.from({ length: 3 }, () => Keypair.random())
   const [A, B, M] = [a, b, m].map((k) => k.publicKey())
   const browser = await chromium.launch({ executablePath, headless: true })
@@ -61,9 +62,15 @@ async function live() {
           assert.equal(t.operations.length, 2)
           assert(t.operations.every((o) => o.destination === M))
           assert.equal(t.source, A)
-          assert.equal(t.operations[0].amount, '4.0000000')
-          assert.equal(t.operations[1].destAmount, '6.0000000')
-          assert.equal(t.operations[1].sendMax, '4.0000000')
+          if (direct) {
+            assert.equal(t.operations[0].destAmount, '5.0000000')
+            assert.equal(t.operations[0].sendMax, '10.0000000')
+            assert.equal(t.operations[1].amount, '5.0000000')
+          } else {
+            assert.equal(t.operations[0].amount, '4.0000000')
+            assert.equal(t.operations[1].destAmount, '6.0000000')
+            assert.equal(t.operations[1].sendMax, '4.0000000')
+          }
           assert.equal(t.fee, '200')
         }
         if (omitSignature) {
@@ -195,7 +202,6 @@ async function live() {
       await click(leader, 'Connect wallet to join')
       await leader.getByLabel('I agree to pay the network fee').check()
       await click(leader, 'Join checkout')
-      await click(leader, 'Continue to signing')
       await click(leader, 'Review payment')
       let submitted = 0
       leader.on('request', (req) => {
@@ -222,7 +228,7 @@ async function live() {
           .fill(name)
         await leader
           .getByLabel('Share ' + (i + 1) + ' in USDC')
-          .fill(i ? '6' : '4')
+          .fill(direct ? '5' : i ? '6' : '4')
       }
       if (organizer)
         await leader.getByLabel('Your role in this order').selectOption('0')
@@ -239,10 +245,24 @@ async function live() {
         )
         await leader.reload()
       }
+      async function invitation(name) {
+        await click(leader, 'Invite ' + name)
+        const invitationURL = await leader
+          .locator('dialog .inviteURL')
+          .innerText()
+        await click(leader, 'Close')
+        return invitationURL
+      }
+      const earlyInvite = direct ? await invitation('Tobi') : ''
       const buyers = []
       for (const [i, name] of ['Ada', 'Tobi'].entries()) {
         if (organizer && !i) {
           await click(leader, 'Pay my share · Ada')
+          if (direct) {
+            await click(leader, 'Pay in XLM')
+            await click(leader, 'Get live quote')
+            await leader.getByLabel('Maximum spend in XLM').fill('10')
+          }
           await click(leader, 'Connect wallet to join')
           await leader.getByLabel('I agree to pay the network fee').check()
           await click(leader, 'Join checkout')
@@ -250,16 +270,18 @@ async function live() {
             .getByRole('heading', { name: 'Waiting for the group' })
             .waitFor()
           assert.equal(leader.url(), leaderLink)
-          await click(leader, 'Back to checkout')
+          assert.equal(
+            await leader.getByRole('button', { name: 'Start signing' }).count(),
+            0,
+          )
+          if (!direct) await click(leader, 'Back to checkout')
           continue
         }
-        await click(leader, 'Invite ' + name)
-        const link = await leader.locator('dialog .inviteURL').innerText()
-        await click(leader, 'Close')
+        const link = earlyInvite || (await invitation(name))
         const p = await open(i ? 390 : 1200, i ? b : a)
         buyers.push(p)
         await p.goto(link)
-        if (i) {
+        if (i && !direct) {
           await click(p, 'Pay in XLM')
           await click(p, 'Get live quote')
           await p.getByLabel('Maximum spend in XLM').fill('4')
@@ -284,11 +306,24 @@ async function live() {
         }
         console.log('Wallet proof accepted for', name)
       }
+      if (direct) {
+        await leader
+          .locator('.handoff')
+          .getByRole('button', { name: 'Start signing' })
+          .waitFor()
+        assert.equal(
+          await buyers[0]
+            .getByRole('button', { name: 'Start signing' })
+            .count(),
+          0,
+        )
+        assert.equal(leader.url(), leaderLink)
+      }
       await click(leader, 'Start signing')
       for (const p of buyers)
         await p.getByRole('button', { name: 'Sign with Varial' }).waitFor()
       if (organizer) {
-        await click(leader, 'Sign my share · Ada')
+        if (!direct) await click(leader, 'Sign my share · Ada')
         await click(leader, 'Sign with Varial')
         await leader
           .getByRole('heading', { name: 'Collecting signatures' })
