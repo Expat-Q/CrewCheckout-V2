@@ -248,7 +248,7 @@ async function live() {
         await click(p, 'Join checkout')
         await p
           .locator('.groupHeading h1')
-          .filter({ hasText: 'Waiting for the group' })
+          .filter({ hasText: /Waiting for the group/ })
           .waitFor()
         assert.equal(
           await p.getByRole('button', { name: 'Start signing' }).count(),

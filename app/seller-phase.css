@@ -95,6 +95,20 @@
 .sellerGrid .invoiceForm {
   gap: 14px;
 }
+.sellerSetup {
+  min-width: 0;
+}
+.sellerSetup ol {
+  margin: 0 0 10px;
+  padding-left: 21px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #504e66;
+}
+.sellerSetup li::marker {
+  color: #4c36b2;
+  font-weight: 700;
+}
 
 .invoiceForm .sellerExtras {
   border-block: 1px solid var(--border);

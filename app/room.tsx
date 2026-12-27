@@ -29,6 +29,7 @@ import { Invitation, LeaderShare } from './invites'
 import { Payment, fee, type Selection } from './group-payment'
 import { Allocation, useOwnShare, OwnShareChoice } from './group-allocation'
 import './group.css'
+import './journey.css'
 
 const now = () => Math.floor(Date.now() / 1000)
 function duration(n: number) {
@@ -428,12 +429,24 @@ export default function Room({
   const canRetry = problem === 'service'
   const mine = v?.shares[v.me]
   const me = v?.me
+  const startButton = useRef<HTMLButtonElement>(null)
+  const justJoined = !!mine && joined(mine)
+  const allHere =
+    v?.status === 'open' && !!v.shares.length && v.shares.every(joined)
+  useEffect(() => {
+    if (!allHere || demo || document.querySelector('dialog[open]')) return
+    const button = startButton.current
+    if (!button || button.disabled) return
+    const rect = button.getBoundingClientRect()
+    if (rect.top < 0 || rect.bottom > innerHeight)
+      button.scrollIntoView({ block: 'center' })
+  }, [allHere, demo])
   useEffect(() => {
     if (me !== undefined && !document.querySelector('dialog[open]')) {
       title.current?.focus({ preventScroll: true })
       window.scrollTo(0, 0)
     }
-  }, [me, v?.status, editing])
+  }, [me, v?.status, editing, justJoined])
   async function unlockOrder() {
     wait(true)
     err('')
@@ -756,6 +769,11 @@ export default function Room({
       wait(false)
     }
   }
+  const outstanding = shares.filter((s) => (signing ? !s.signed : !joined(s)))
+  const waitingOn =
+    outstanding.length === 1 && (admin || leader || signing)
+      ? outstanding[0].name
+      : outstanding.length + (outstanding.length === 1 ? ' person' : ' people')
   const state = pending
     ? stopped
       ? 'Collection stopped · checking payment'
@@ -801,9 +819,11 @@ export default function Room({
                           : 'Invite your group'
                       : ready && fromSplit
                         ? 'Ready to start signing'
-                        : !mine || joined(mine)
-                          ? 'Waiting for the group'
-                          : 'Your share, ' + mine.name
+                        : ready && !demo
+                          ? 'Waiting for the group leader'
+                          : !mine || joined(mine)
+                            ? 'Waiting for the group'
+                            : 'Your share, ' + mine.name
                   : mine && !mine.signed
                     ? 'Review & sign'
                     : 'Collecting signatures'
@@ -888,6 +908,39 @@ export default function Room({
     anchor.click()
     setTimeout(() => URL.revokeObjectURL(url), 5000)
   }
+  const compact =
+    !demo && (done || (leader && open && !modifying) || (admin && running))
+  const terms = (v.eventDate ||
+    v.quantity ||
+    v.delivery ||
+    v.policy ||
+    v.support) && (
+    <>
+      {(v.eventDate || v.quantity) && (
+        <p>
+          {[v.eventDate, v.quantity && 'Quantity ' + v.quantity]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      )}
+      {v.delivery && (
+        <p>
+          <b>Delivery</b> · {v.delivery}
+        </p>
+      )}
+      {v.policy && (
+        <p>
+          <b>Cancellation & refunds</b> · {v.policy}
+        </p>
+      )}
+      {v.support && (
+        <p>
+          <b>Contact</b> · {v.support}
+        </p>
+      )}
+      <small>The merchant handles delivery and refunds manually.</small>
+    </>
+  )
   return (
     <div className={guided ? 'crewSpace guidedSale' : 'crewSpace'}>
       <div className="spread groupTop">
@@ -911,7 +964,7 @@ export default function Room({
           </a>
         ) : null}
       </div>
-      <div className="grid room">
+      <div className={open && !demo ? 'grid room openRoom' : 'grid room'}>
         <section className="card">
           <div className="groupHeading">
             <h1 ref={title} tabIndex={-1} aria-live="polite">
@@ -927,169 +980,339 @@ export default function Room({
           {!elapsed && (running || done || status === 'pending') && (
             <GroupSteps view={view} />
           )}
-          <div className="handoff">
-            <b>
-              {admin
-                ? 'You’re the seller'
-                : leader
-                  ? guided
-                    ? 'You’re organizing the split'
-                    : 'You’re the customer'
-                  : solo
-                    ? 'Paying in full'
-                    : (fromSplit ? 'Group leader · Paying as ' : 'Paying as ') +
-                      mine?.name}
-            </b>
-            <p>
-              {done
-                ? admin
-                  ? v.delivered
-                    ? 'Delivery recorded.'
-                    : 'Payment confirmed. You can deliver the order.'
-                  : 'Your seller handles delivery.'
-                : pending
-                  ? 'Wait for confirmation before taking any further action.'
-                  : !running || elapsed
-                    ? 'Check the order status below.'
+          {done && (
+            <div className="receiptNext">
+              <b>
+                {v.title} · {v.reference}
+              </b>
+              <div className="box">
+                <b>
+                  {demo ? 'Demo complete · ' : ''}
+                  {money(v.total)} USDC received by {v.seller}
+                </b>
+                <p>
+                  {contribution?.spent && (
+                    <>
+                      Your share · {money(contribution.amount)} USDC. You paid{' '}
+                      {contribution.spent} {contribution.asset}
+                      {contribution.asset === 'XLM'
+                        ? ' against a maximum of ' + contribution.cap + ' XLM'
+                        : ''}
+                      .{' '}
+                      {receiptIndex === 0 && v.fee
+                        ? 'Network fee · ' + decimal(BigInt(v.fee)) + ' XLM. '
+                        : ''}
+                    </>
+                  )}
+                  {demo ? 'No transaction was submitted. ' : ''}
+                  {v.delivered
+                    ? admin
+                      ? 'Delivery recorded. You can find this receipt in My orders.'
+                      : 'The merchant marked this order as delivered.'
                     : admin
-                      ? allocating
-                        ? guided
-                          ? 'Your 10 USDC order is ready. Follow the link to see how two friends pay from separate wallets.'
-                          : 'Your order is ready. Send one link to your customer and keep this page for tracking.'
-                        : signing
-                          ? 'Buyers are signing. Wait for Payment received before delivery.'
-                          : ready
-                            ? 'Everyone joined. The customer starts signing. Wait for payment confirmation.'
-                            : 'Buyers are joining. Keep this page open to track payment.'
-                      : allocating
-                        ? splitting
-                          ? 'Include yourself if you’re paying. Each friend gets a separate link.'
-                          : guided
-                            ? 'Ada will pay 4 USDC. Tobi will use XLM to cover 6 USDC. Create one private link for each.'
-                            : 'Your seller set the price. Pay yourself or invite friends to cover part of it.'
-                        : leader
-                          ? solo
-                            ? 'Use your own wallet to approve the full amount.'
-                            : signing
-                              ? 'Each buyer signs from their personal checkout.'
-                              : ready
-                                ? 'Everyone has joined. Start signing when they’re online.'
-                                : demo
-                                  ? count
-                                    ? count +
-                                      ' of ' +
-                                      shares.length +
-                                      ' joined. Nobody has paid yet. Open the next private link.'
-                                    : 'Each person gets a different private link. Open the first invitation.'
-                                  : 'Send each friend only their own link. If you are paying, select your name first.'
-                          : signing
-                            ? mine?.signed
-                              ? 'You’ve signed. Wait here for the remaining signatures and payment confirmation.'
-                              : signed
-                                ? signed +
-                                  ' of ' +
-                                  shares.length +
-                                  ' signed. Check your limit and approve the same payment.'
-                                : 'Check the seller and your share. Payment waits for every signature.'
-                            : mine && joined(mine)
-                              ? solo
-                                ? 'Review the transaction, then sign with your wallet.'
-                                : fromSplit
-                                  ? ready
-                                    ? 'Everyone joined. Start signing to lock the split, then sign your share here. Everyone has up to five minutes.'
-                                    : 'Send any remaining invitations from checkout. When everyone joins, you can start signing here.'
-                                  : ready && !demo
-                                    ? 'Everyone joined. Wait for the group leader to start signing. Your wallet approval button will appear here.'
-                                    : 'Keep this page open. You’ll sign after everyone joins and the group leader starts signing.'
-                              : solo
-                                ? 'Verify your wallet, then review and sign.'
-                                : guided && mine?.name === 'Tobi'
-                                  ? 'Tobi has XLM. His 4 XLM limit protects him if the price changes. Joining moves no funds.'
-                                  : 'This link is for your share only. Verify your wallet now. Return here to sign when everyone has joined.'}
-            </p>
-            {fromSplit && ready && mine && !elapsed && (
-              <button
-                className="primary nextInvite"
-                disabled={disabled || remaining < 90}
-                onClick={() => update('start')}
-              >
-                {busy
-                  ? 'Preparing payment…'
-                  : solo
-                    ? 'Review payment'
-                    : 'Start signing'}{' '}
-                <ArrowRight />
-              </button>
-            )}
-            {fromSplit && !solo && (
-              <button
-                className="text violet"
-                disabled={busy}
-                onClick={() => openShare('')}
-              >
-                Back to checkout <ArrowRight />
-              </button>
-            )}
-            {demo &&
-              leader &&
-              !solo &&
-              !modifying &&
-              !disabled &&
-              (open || signing) &&
-              nextBuyer >= 0 && (
+                      ? 'Deliver the order once. Mark it delivered below after handoff.'
+                      : 'Contact the merchant about delivery and keep this reference.'}
+                </p>
+              </div>
+              {v.confirmedAt && (
+                <small>
+                  Verified {date(v.confirmedAt)}
+                  {demo ? ' · simulation' : ''}
+                </small>
+              )}
+              {leader && !demo && !contribution && (
+                <small>
+                  Paid a share? Verify the wallet you used to recover your
+                  personal receipt. Organizers can download the group receipt
+                  without signing.
+                </small>
+              )}
+              {leader && !demo && !contribution && (
                 <button
-                  className="primary nextInvite"
-                  onClick={() => pay(nextBuyer)}
+                  className="primary"
+                  onClick={recoverReceipt}
+                  disabled={busy}
                 >
-                  {signing ? 'Next, sign as ' : 'Next, open the invite for '}
-                  {shares[nextBuyer].name} <ArrowRight />
+                  Verify wallet for my receipt
                 </button>
               )}
-          </div>
-          <div className="groupSummary">
-            <small>
-              {v.title} · {v.reference}
-              {(v.attempt || 1) > 1 ? ' · Attempt ' + v.attempt : ''}
-            </small>
-            <div className="price">
-              {money(mine?.amount || v.total)} <em>USDC</em>
+              {admin && demo && (
+                <div className="box">
+                  <p>
+                    If a spending limit is exceeded, the seller receives
+                    nothing. A network fee can still apply.
+                  </p>
+                  <a
+                    className="text violet"
+                    target="_blank"
+                    rel="noreferrer"
+                    href="https://horizon-testnet.stellar.org/transactions/9e2c98b296012e24cf86934c09faca04019187072292eb13eae1bbedffda0563/operations"
+                  >
+                    View a separate Testnet example <ExternalLink />
+                  </a>
+                </div>
+              )}
+              {admin && !v.delivered && (
+                <button
+                  className="primary"
+                  disabled={disabled}
+                  onClick={() => (demo ? update('deliver') : show('deliver'))}
+                >
+                  Mark as delivered <Check />
+                </button>
+              )}
+              <button className="sub" onClick={receipt}>
+                {demo
+                  ? 'Download practice receipt'
+                  : leader && !contribution
+                    ? 'Download group receipt'
+                    : 'Download receipt'}
+              </button>
+              {!demo && (
+                <a className="text violet" href={admin ? '#history' : '#home'}>
+                  {admin ? 'Return to my orders' : 'Return home'} <ArrowRight />
+                </a>
+              )}
             </div>
-            {demo &&
-              admin &&
-              done &&
-              shares.map((s, i) => (
-                <p key={i}>
-                  <b>{s.name}</b> · {s.spent} {s.asset}
-                  {s.asset === 'XLM'
-                    ? ' of ' + s.cap + ' XLM max → ' + money(s.amount) + ' USDC'
-                    : ''}
-                </p>
-              ))}
-            {mine && (
+          )}
+          {!done && (
+            <div className="handoff">
+              <b>
+                {admin
+                  ? 'You’re the seller'
+                  : leader
+                    ? guided
+                      ? 'You’re organizing the split'
+                      : 'You’re the customer'
+                    : solo
+                      ? 'Paying in full'
+                      : (fromSplit
+                          ? 'Group leader · Paying as '
+                          : 'Paying as ') + mine?.name}
+              </b>
               <p>
-                {mine.name}’s share of {money(v.total)} USDC
+                {done
+                  ? admin
+                    ? v.delivered
+                      ? 'Delivery recorded.'
+                      : 'Payment confirmed. You can deliver the order.'
+                    : 'Your seller handles delivery.'
+                  : pending
+                    ? 'Wait for confirmation before taking any further action.'
+                    : !running || elapsed
+                      ? 'Check the order status below.'
+                      : admin
+                        ? allocating
+                          ? guided
+                            ? 'Your 10 USDC order is ready. Follow the link to see how two friends pay from separate wallets.'
+                            : 'Your order is ready. Send one link to your customer and keep this page for tracking.'
+                          : signing
+                            ? 'Waiting for ' +
+                              waitingOn +
+                              ' to sign. Deliver only after payment is confirmed.'
+                            : ready
+                              ? 'Everyone joined. The customer starts signing. Wait for payment confirmation.'
+                              : 'Waiting for ' +
+                                waitingOn +
+                                ' to join. The group leader manages invitations.'
+                        : allocating
+                          ? splitting
+                            ? 'Include yourself if you’re paying. Each friend gets a separate link.'
+                            : guided
+                              ? 'Ada will pay 4 USDC. Tobi will use XLM to cover 6 USDC. Create one private link for each.'
+                              : 'Your seller set the price. Pay yourself or invite friends to cover part of it.'
+                          : leader
+                            ? solo
+                              ? 'Use your own wallet to approve the full amount.'
+                              : signing
+                                ? 'Each buyer signs from their personal checkout.'
+                                : ready
+                                  ? 'Everyone has joined. Start signing when they’re online.'
+                                  : demo
+                                    ? count
+                                      ? count +
+                                        ' of ' +
+                                        shares.length +
+                                        ' joined. Nobody has paid yet. Open the next private link.'
+                                      : 'Each person gets a different private link. Open the first invitation.'
+                                    : own >= 0
+                                      ? 'Invite each friend privately, then choose Pay my share. Start signing once everyone joins.'
+                                      : 'Send each payer their own link. If you’re paying too, select your name below.'
+                            : signing
+                              ? mine?.signed
+                                ? 'You’ve signed. Waiting for ' +
+                                  waitingOn +
+                                  ' to sign. Keep this page open.'
+                                : signed
+                                  ? signed +
+                                    ' of ' +
+                                    shares.length +
+                                    ' signed. Check your limit and approve the same payment.'
+                                  : 'Check the seller and your share. Payment waits for every signature.'
+                              : mine && joined(mine)
+                                ? solo
+                                  ? 'Review the transaction, then sign with your wallet.'
+                                  : fromSplit
+                                    ? ready
+                                      ? 'Everyone joined. Start signing to lock the split, then sign your share here. Everyone has up to five minutes.'
+                                      : 'Send any remaining invitations from checkout. When everyone joins, you can start signing here.'
+                                    : ready && !demo
+                                      ? 'Everyone joined. Wait for the group leader to start signing. Your wallet approval button will appear here.'
+                                      : 'Keep this page open. You’ll sign after everyone joins and the group leader starts signing.'
+                                : solo
+                                  ? 'Verify your wallet, then review and sign.'
+                                  : guided && mine?.name === 'Tobi'
+                                    ? 'Tobi has XLM. His 4 XLM limit protects him if the price changes. Joining moves no funds.'
+                                    : 'Choose how to pay. Join now and sign once everyone is ready.'}
               </p>
-            )}
-            <div>
-              <b>Recipient · {v.seller}</b>
-              {open && mine && !demo && !elapsed && (
-                <small>Join before {date(v.expires)} · sign separately</small>
+              {running &&
+                !pending &&
+                !elapsed &&
+                !demo &&
+                (admin || (leader && !open)) &&
+                !allocating &&
+                !modifying && (
+                  <div className="liveCount" role="status">
+                    <span>
+                      {count}/{shares.length} joined
+                    </span>
+                    <span>
+                      {signed}/{shares.length} signed
+                    </span>
+                    <span>Unpaid</span>
+                  </div>
+                )}
+              {admin &&
+                !pending &&
+                !elapsed &&
+                (allocating || open || signing) &&
+                (demo || leaderLink) && (
+                  <button
+                    className={allocating ? 'primary nextInvite' : 'sub'}
+                    disabled={disabled}
+                    onClick={() => (demo ? switchView(-2) : show('leader'))}
+                  >
+                    {demo ? 'Next, open as customer' : 'Share checkout link'}{' '}
+                    <ArrowRight />
+                  </button>
+                )}
+              {fromSplit && ready && mine && !elapsed && (
+                <button
+                  className="primary nextInvite"
+                  ref={startButton}
+                  disabled={disabled || remaining < 90}
+                  onClick={() => update('start')}
+                >
+                  {busy
+                    ? 'Preparing payment…'
+                    : solo
+                      ? 'Review payment'
+                      : 'Start signing'}{' '}
+                  <ArrowRight />
+                </button>
               )}
-              {demo ? (
-                mine && signing ? null : (
-                  <small>Simulated wallet</small>
-                )
-              ) : (
-                <>
-                  <code>{v.merchant}</code>
-                  <small>
-                    Confirm the address independently. The seller name is
-                    self-reported.
-                  </small>
-                </>
+              {fromSplit && !solo && (
+                <button
+                  className="text violet"
+                  disabled={busy}
+                  onClick={() => openShare('')}
+                >
+                  Back to checkout <ArrowRight />
+                </button>
               )}
+              {demo &&
+                leader &&
+                !solo &&
+                !modifying &&
+                !disabled &&
+                (open || signing) &&
+                nextBuyer >= 0 && (
+                  <button
+                    className="primary nextInvite"
+                    onClick={() => pay(nextBuyer)}
+                  >
+                    {signing ? 'Next, sign as ' : 'Next, open the invite for '}
+                    {shares[nextBuyer].name} <ArrowRight />
+                  </button>
+                )}
             </div>
-          </div>
+          )}
+          {compact ? (
+            <details className="orderTerms compactOrder">
+              <summary>
+                {done
+                  ? 'Order details'
+                  : v.title + ' · ' + money(v.total) + ' USDC'}{' '}
+                · {v.seller}
+                {terms && ' · Terms'}
+              </summary>
+              <p>Reference · {v.reference}</p>
+              {terms}
+              <code>{v.merchant}</code>
+              {!admin && !done && (
+                <small>
+                  Confirm the recipient independently before paying.
+                </small>
+              )}
+            </details>
+          ) : (
+            <div className="groupSummary">
+              <small>
+                {v.title} · {v.reference}
+                {(v.attempt || 1) > 1 ? ' · Attempt ' + v.attempt : ''}
+              </small>
+              <div className="price">
+                {money(mine?.amount || v.total)} <em>USDC</em>
+              </div>
+              {demo &&
+                admin &&
+                done &&
+                shares.map((s, i) => (
+                  <p key={i}>
+                    <b>{s.name}</b> · {s.spent} {s.asset}
+                    {s.asset === 'XLM'
+                      ? ' of ' +
+                        s.cap +
+                        ' XLM max → ' +
+                        money(s.amount) +
+                        ' USDC'
+                      : ''}
+                  </p>
+                ))}
+              {mine && (
+                <p>
+                  {mine.name}’s share of {money(v.total)} USDC
+                </p>
+              )}
+              <div>
+                <b>Recipient · {v.seller}</b>
+                {demo ? (
+                  mine && signing ? null : (
+                    <small>Simulated wallet</small>
+                  )
+                ) : (
+                  <>
+                    {signing ? (
+                      <code>{v.merchant}</code>
+                    ) : (
+                      <details>
+                        <summary>Wallet · {short(v.merchant)}</summary>
+                        {open && mine && !joined(mine) && !elapsed && (
+                          <small>
+                            Join before {date(v.expires)} · sign separately
+                          </small>
+                        )}
+                        <code>{v.merchant}</code>
+                      </details>
+                    )}
+                    <small>
+                      Verify the wallet with the seller. Names are unverified.
+                    </small>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           {signing && mine && (
             <div className="box">
               <b>
@@ -1107,36 +1330,10 @@ export default function Room({
               </p>
             </div>
           )}
-          {(v.eventDate ||
-            v.quantity ||
-            v.delivery ||
-            v.policy ||
-            v.support) && (
+          {!compact && terms && (
             <details className="orderTerms">
               <summary>Order terms & support</summary>
-              {(v.eventDate || v.quantity) && (
-                <p>
-                  {[v.eventDate, v.quantity && 'Quantity ' + v.quantity]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
-              {v.delivery && (
-                <p>
-                  <b>Delivery</b> · {v.delivery}
-                </p>
-              )}
-              {v.policy && (
-                <p>
-                  <b>Cancellation & refunds</b> · {v.policy}
-                </p>
-              )}
-              {v.support && (
-                <p>
-                  <b>Contact</b> · {v.support}
-                </p>
-              )}
-              <small>The merchant handles delivery and refunds manually.</small>
+              {terms}
             </details>
           )}
           {stale && (
@@ -1188,18 +1385,6 @@ export default function Room({
             </div>
           ) : (
             <>
-              {admin &&
-                (allocating || open || signing) &&
-                (demo || leaderLink) && (
-                  <button
-                    className={allocating ? 'primary' : 'sub'}
-                    disabled={disabled}
-                    onClick={() => (demo ? switchView(-2) : show('leader'))}
-                  >
-                    {demo ? 'Next, open as customer' : 'Share checkout link'}{' '}
-                    <ArrowRight />
-                  </button>
-                )}
               {allocating && leader && !splitting && (
                 <div className="paymentChoice">
                   {guided && (
@@ -1312,6 +1497,7 @@ export default function Room({
                   </p>
                   <button
                     className="primary"
+                    ref={startButton}
                     disabled={disabled || remaining < 90}
                     onClick={() => update('start')}
                   >
@@ -1328,7 +1514,7 @@ export default function Room({
               {open && mine && !joined(mine) && (
                 <>
                   <p>
-                    {!solo && (
+                    {!solo && !fromSplit && (
                       <>
                         If you’re not {mine.name}, ask the organizer for your
                         own link.
@@ -1442,86 +1628,6 @@ export default function Room({
                   )}
                 </div>
               )}
-              {done && (
-                <>
-                  <div className="box">
-                    <b>
-                      {demo ? 'Demo complete · ' : ''}
-                      {money(v.total)} USDC received by {v.seller}
-                    </b>
-                    <p>
-                      {contribution?.spent && (
-                        <>
-                          You paid {money(contribution.spent)}{' '}
-                          {contribution.asset}
-                          {contribution.asset === 'XLM'
-                            ? ' against a maximum of ' +
-                              contribution.cap +
-                              ' XLM'
-                            : ''}
-                          .{' '}
-                          {receiptIndex === 0 && v.fee
-                            ? 'Network fee · ' +
-                              decimal(BigInt(v.fee)) +
-                              ' XLM. '
-                            : ''}
-                        </>
-                      )}
-                      {demo ? 'No transaction was submitted. ' : ''}
-                      {v.delivered
-                        ? 'The merchant marked this order as delivered.'
-                        : admin
-                          ? 'Deliver the order once. Mark it delivered below after handoff.'
-                          : 'Contact the merchant about delivery and keep this reference.'}
-                    </p>
-                  </div>
-                  {v.confirmedAt && (
-                    <small>
-                      Verified {date(v.confirmedAt)}
-                      {demo ? ' · simulation' : ''}
-                    </small>
-                  )}
-                  {leader && !demo && !contribution && (
-                    <button
-                      className="primary"
-                      onClick={recoverReceipt}
-                      disabled={busy}
-                    >
-                      Verify wallet for my receipt
-                    </button>
-                  )}
-                  {admin && demo && (
-                    <div className="box">
-                      <p>
-                        If a spending limit is exceeded, the seller receives
-                        nothing. A network fee can still apply.
-                      </p>
-                      <a
-                        className="text violet"
-                        target="_blank"
-                        rel="noreferrer"
-                        href="https://horizon-testnet.stellar.org/transactions/9e2c98b296012e24cf86934c09faca04019187072292eb13eae1bbedffda0563/operations"
-                      >
-                        View a separate Testnet example <ExternalLink />
-                      </a>
-                    </div>
-                  )}
-                  <button className="sub" onClick={receipt}>
-                    {demo ? 'Download practice receipt' : 'Download receipt'}
-                  </button>
-                  {admin && !v.delivered && (
-                    <button
-                      className="primary"
-                      disabled={disabled}
-                      onClick={() =>
-                        demo ? update('deliver') : show('deliver')
-                      }
-                    >
-                      Mark as delivered <Check />
-                    </button>
-                  )}
-                </>
-              )}
               {unpaid && (
                 <p>
                   Expiry verified at ledger {v.checkedLedger}. Contact the
@@ -1572,27 +1678,6 @@ export default function Room({
                     </small>
                   </div>
                 </div>
-                {leader &&
-                  !demo &&
-                  !solo &&
-                  !modifying &&
-                  (open || signing) && (
-                    <OwnShareChoice
-                      shares={shares}
-                      own={own}
-                      setOwn={setOwn}
-                      disabled={disabled}
-                    />
-                  )}
-                {leader && open && (
-                  <button
-                    className="text violet"
-                    disabled={disabled}
-                    onClick={() => edit(view.revision || 1)}
-                  >
-                    {solo ? 'Split with friends' : 'Correct details'}
-                  </button>
-                )}
                 {(!mine || signing) &&
                   shares.map((s, i) => (
                     <div key={i} className="member">
@@ -1616,8 +1701,10 @@ export default function Room({
                                   : leader
                                     ? activity[inviteKey(i)]
                                       ? activity[inviteKey(i)] +
-                                        ' · delivery unknown'
-                                      : 'Link ready'
+                                        ' · awaiting join'
+                                      : i === own
+                                        ? 'Your share'
+                                        : 'Ready to invite'
                                     : 'Waiting'}
                           </small>
                           {s.needsChange && (
@@ -1672,7 +1759,11 @@ export default function Room({
                               )}
                             {(demo || i !== own) && (
                               <button
-                                className="sub invitation"
+                                className={
+                                  open && !joined(s) && !demo
+                                    ? 'primary invitation'
+                                    : 'sub invitation'
+                                }
                                 aria-label={
                                   demo && signing
                                     ? (s.signed ? 'View ' : 'Sign as ') + s.name
@@ -1701,7 +1792,7 @@ export default function Room({
                                       ? 'Resend'
                                       : joined(s)
                                         ? 'Manage'
-                                        : 'Invite'}
+                                        : 'Invite ' + s.name}
                                   </>
                                 )}
                               </button>
@@ -1721,6 +1812,27 @@ export default function Room({
                       )}
                     </div>
                   ))}
+                {leader &&
+                  !demo &&
+                  !solo &&
+                  !modifying &&
+                  (open || signing) && (
+                    <OwnShareChoice
+                      shares={shares}
+                      own={own}
+                      setOwn={setOwn}
+                      disabled={disabled}
+                    />
+                  )}
+                {leader && open && (
+                  <button
+                    className="text violet"
+                    disabled={disabled}
+                    onClick={() => edit(view.revision || 1)}
+                  >
+                    {solo ? 'Split with friends' : 'Correct details'}
+                  </button>
+                )}
                 {signing && mine && !mine.signed && (
                   <>
                     <p>

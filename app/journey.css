@@ -1,0 +1,71 @@
+.crewSpace .receiptNext {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.crewSpace .receiptNext .box {
+  border: 1px solid #bde6db;
+  background: #f1fcf8;
+  color: #115844;
+}
+.crewSpace .receiptNext .box > b {
+  font-size: 1.12rem;
+}
+.crewSpace .receiptNext .text {
+  justify-self: center;
+}
+.crewSpace .liveCount {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 5px 0;
+}
+.crewSpace .liveCount span:last-child {
+  color: #804a0d;
+}
+.crewSpace .compactOrder summary,
+.crewSpace .room .invitation {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+.crewSpace .room .handoff .nextInvite:focus-visible {
+  outline-offset: 2px;
+}
+.crewSpace .groupSummary details {
+  margin: 6px 0;
+  font-size: 14px;
+}
+.crewSpace .groupSummary summary {
+  cursor: pointer;
+  color: #5636c4;
+}
+.crewSpace .groupHeading h1 {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  .crewSpace .room.openRoom section.card {
+    gap: 10px;
+  }
+  .crewSpace .room.openRoom .handoff,
+  .crewSpace .room.openRoom .groupSummary {
+    padding: 10px 12px;
+  }
+  .crewSpace .room.openRoom .groupSummary > div:last-child {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  .crewSpace .room.openRoom .orderTerms {
+    padding: 0 10px;
+  }
+  .crewSpace .room.openRoom .orderTerms summary {
+    min-height: 44px;
+    padding-block: 11px;
+  }
+  .crewSpace .room.openRoom .orderTerms[open] {
+    padding-bottom: 10px;
+  }
+}

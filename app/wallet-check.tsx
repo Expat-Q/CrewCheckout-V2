@@ -61,7 +61,7 @@ export function SetupSteps({ payer }: { payer: boolean }) {
   )
 }
 
-export function DeviceCheck() {
+export function DeviceCheck({ payer }: { payer?: boolean } = {}) {
   const [status, set] = useState('Checking for the Varial browser extension…')
   const [retry, again] = useState(0)
   useEffect(() => {
@@ -100,16 +100,42 @@ export function DeviceCheck() {
       <span role="status">{status}</span>{' '}
       {!status.startsWith('Checking') &&
         !status.startsWith('Varial detected') && (
-          <button
-            type="button"
-            className="text violet"
-            onClick={() => {
-              set('Checking for Varial…')
-              again((n) => n + 1)
-            }}
-          >
-            Check again
-          </button>
+          <>
+            {payer !== undefined && (
+              <div className="deviceHelp">
+                <a
+                  href="https://varialwallet.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Get Varial for desktop ↗
+                </a>
+                <a
+                  href={payer ? '#buyer' : '#demo/2'}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Practice without a wallet ↗
+                </a>
+                {payer && (
+                  <span>
+                    Keep your invite private. Open the original link on your own
+                    computer.
+                  </span>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              className="text violet"
+              onClick={() => {
+                set('Checking for Varial…')
+                again((n) => n + 1)
+              }}
+            >
+              Check again
+            </button>
+          </>
         )}
     </div>
   )
@@ -307,7 +333,7 @@ export function WalletCheck(
         <strong>Receiving wallet {address && '· ' + short(address)}</strong>
       )}
       {!address ? (
-        <DeviceCheck />
+        <DeviceCheck payer={payer} />
       ) : (
         <div role="status">
           {!ready ? (

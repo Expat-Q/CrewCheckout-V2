@@ -99,7 +99,11 @@ export function Payment({
           )}
         </div>
       )}
-      <div className="options large">
+      <div
+        className="options large paymentCurrency"
+        role="group"
+        aria-label="Choose your payment currency"
+      >
         {(['USDC', 'XLM'] as const).map((a) => (
           <button
             key={a}
@@ -114,6 +118,21 @@ export function Payment({
           </button>
         ))}
       </div>
+      {!demo && (
+        <div className="approvalGuide">
+          <b>Two approvals in Varial</b>
+          <ol>
+            <li>Sign a message to join. No funds move or get reserved.</li>
+            <li>
+              Review and sign the payment
+              {view.shares.length > 1
+                ? ' when everyone is ready. You’ll have up to five minutes'
+                : ''}
+              .
+            </li>
+          </ol>
+        </div>
+      )}
       {xlm ? (
         <div className="box">
           <p>
@@ -149,6 +168,41 @@ export function Payment({
                     (until - now) +
                     's. Your limit stays unchanged.'}
               </small>
+              <div
+                className="marginChoices"
+                role="group"
+                aria-label="Margin above XLM estimate"
+              >
+                {[0, 1, 5].map((percent) => {
+                  const price = units(estimate)
+                  const limit = decimal(
+                    price + (price * BigInt(percent)) / 100n,
+                  )
+                  return (
+                    <button
+                      key={percent}
+                      className="sub"
+                      disabled={
+                        disabled ||
+                        until <= now ||
+                        !units(limit) ||
+                        (percent > 0 && units(limit) === price)
+                      }
+                      aria-pressed={
+                        units(cap) === units(limit) &&
+                        (percent === 0 || units(limit) > price)
+                      }
+                      onClick={() => max(limit)}
+                    >
+                      {percent === 0 ? 'Exact' : '+' + percent + '%'}
+                    </button>
+                  )
+                })}
+              </div>
+              <small>
+                Choose a margin or enter a custom maximum. A refresh never
+                raises your limit.
+              </small>
               <label>
                 Maximum spend in XLM
                 <input
@@ -160,13 +214,6 @@ export function Payment({
                   placeholder="Your limit"
                 />
               </label>
-              <button
-                className="text violet"
-                disabled={disabled}
-                onClick={() => max(estimate)}
-              >
-                Use {estimate} XLM as my limit
-              </button>
               {demo && (
                 <button
                   className="text violet"
@@ -199,10 +246,19 @@ export function Payment({
                       : 'Margin above estimate · ' + decimal(delta) + ' XLM'}
                 </small>
               )}
-              {feePayer && units(cap) > 0n && (
-                <b>
-                  Maximum with network fee · {decimal(units(cap) + buffer)} XLM
-                </b>
+              {!invalid && (
+                <div role="status" className="limitReview">
+                  <b>
+                    Review your maximum · {decimal(units(cap) + buffer)} XLM
+                  </b>
+                  <p>
+                    {feePayer
+                      ? cap + ' XLM plus ' + fee(view) + ' XLM network fee. '
+                      : 'No fee for you. '}
+                    {view.seller} receives {money(mine.amount)} USDC if the
+                    payment succeeds.
+                  </p>
+                </div>
               )}
             </>
           )}
@@ -224,118 +280,117 @@ export function Payment({
           merchant={view.merchant}
         />
       )}
-      <details className="assetInfo">
-        <summary>Test asset and network fee details</summary>
-        <p>
-          The issuer identifies the exact test USDC asset. A trustline allows a
-          wallet to hold it.
-        </p>
-        <code>{issuer}</code>
-        <p>
-          Stellar measures fees in stroops. This order’s fee is{' '}
-          {view.shares.length * 100} stroops ({fee(view)} XLM). Only{' '}
-          {view.shares[0].name} pays it.
-        </p>
-      </details>
-      {feePayer && (
-        <p className="feeNote">
-          You also cover the {fee(view)} XLM network fee. A failed transaction
-          can still cost this fee. Avoid other payments from this wallet until
-          the outcome is known.
-        </p>
-      )}
-      {!walletNeeded && !demo && (
-        <div className="box">
-          <b>Joining as {mine.name}</b>
-          <code>{addr}</code>
+      <div className="paymentActions">
+        <details className="assetInfo">
+          <summary>Test asset and network fee details</summary>
           <p>
-            Check this wallet. Signers see all payment details. Wallet addresses
-            and amounts are public on the test network after submission.
+            The issuer identifies the exact test USDC asset. A trustline allows
+            a wallet to hold it.
           </p>
-        </div>
-      )}
-      <p>
-        {demo
-          ? 'Practice only. '
-          : 'Varial will ask you to sign a message proving wallet control. '}
-        Joining reserves no funds.{' '}
-        {view.shares.length === 1
-          ? 'Review and sign next.'
-          : 'When everyone is ready, you’ll have up to five minutes to sign.'}
-      </p>
-      {feePayer && !walletNeeded && !demo && (
-        <label className="feeConsent">
-          <input
-            type="checkbox"
-            disabled={disabled}
-            checked={consent === consentFor}
-            onChange={(e) => agree(e.target.checked ? consentFor : '')}
-          />{' '}
-          I agree to pay the network fee
-        </label>
-      )}
-      {!feePayer && (
-        <small>
-          {view.shares[0].name} covers the {fee(view)} XLM network fee.
-        </small>
-      )}
-      <div className="payBar">
-        <small className="payTo">
-          {mine.name} → {view.seller} · {money(mine.amount)} USDC
-        </small>
-        <small>
-          {xlm && units(cap) > 0n
-            ? 'At most ' +
-              decimal(units(cap) + buffer) +
-              ' XLM' +
-              (feePayer ? ' including fee' : ' · No fee for you')
-            : money(mine.amount) +
-              ' USDC' +
-              (xlm ? ' to seller' : '') +
-              ' · ' +
-              (feePayer ? 'Plus ' + fee(view) + ' XLM fee' : 'No fee for you')}
-        </small>
-        {!demo && !walletNeeded && !invalid && funds && (
-          <small className="checkIssue">
-            {funds === 'Checking wallet…'
-              ? funds
-              : 'Resolve the wallet check above to continue.'}
-          </small>
+          <code>{issuer}</code>
+          <p>
+            Stellar measures fees in stroops. This order’s fee is{' '}
+            {view.shares.length * 100} stroops ({fee(view)} XLM). Only{' '}
+            {view.shares[0].name} pays it.
+          </p>
+        </details>
+        {feePayer && (
+          <p className="feeNote">
+            You also cover the {fee(view)} XLM network fee. A failed transaction
+            can still cost this fee. Avoid other payments from this wallet until
+            the outcome is known.
+          </p>
         )}
-        {xlm && !walletNeeded && invalid && (
+        {!walletNeeded && !demo && (
+          <div className="box">
+            <b>Joining as {mine.name}</b>
+            <code>{addr}</code>
+            <p>
+              Check this wallet. Signers see all payment details. Wallet
+              addresses and amounts are public on the test network after
+              submission.
+            </p>
+          </div>
+        )}
+        {demo && (
+          <p>Practice only. Joining reserves no funds. Review and sign next.</p>
+        )}
+        {feePayer && !walletNeeded && !demo && (
+          <label className="feeConsent">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={consent === consentFor}
+              onChange={(e) => agree(e.target.checked ? consentFor : '')}
+            />{' '}
+            I agree to pay the network fee
+          </label>
+        )}
+        {!feePayer && (
           <small>
-            {!quoted
-              ? 'Get a quote before joining.'
-              : until <= now
-                ? 'Refresh your quote.'
-                : 'Set a limit of at least ' + estimate + ' XLM.'}
+            {view.shares[0].name} covers the {fee(view)} XLM network fee.
           </small>
         )}
-        <button
-          className="primary"
-          disabled={
-            disabled ||
-            busy ||
-            (!walletNeeded &&
-              (invalid ||
-                (!demo && !!funds) ||
-                (feePayer && !demo && consent !== consentFor)))
-          }
-          onClick={() =>
-            walletNeeded
-              ? connect()
-              : submit({ asset, cap: xlm ? cap : mine.amount })
-          }
-        >
-          {demo
-            ? 'Simulate joining as ' + mine.name
-            : !addr
-              ? 'Connect wallet to join'
-              : locked
-                ? 'Reconnect assigned wallet'
-                : 'Join checkout'}
-          {demo ? <ArrowRight /> : <Wallet />}
-        </button>
+        <div className="payBar">
+          <small className="payTo">
+            {mine.name} → {view.seller} · {money(mine.amount)} USDC
+          </small>
+          <small>
+            {xlm && units(cap) > 0n
+              ? 'At most ' +
+                decimal(units(cap) + buffer) +
+                ' XLM' +
+                (feePayer ? ' including fee' : ' · No fee for you')
+              : money(mine.amount) +
+                ' USDC' +
+                (xlm ? ' to seller' : '') +
+                ' · ' +
+                (feePayer
+                  ? 'Plus ' + fee(view) + ' XLM fee'
+                  : 'No fee for you')}
+          </small>
+          {!demo && !walletNeeded && !invalid && funds && (
+            <small className="checkIssue">
+              {funds === 'Checking wallet…'
+                ? funds
+                : 'Resolve the wallet check above to continue.'}
+            </small>
+          )}
+          {xlm && !walletNeeded && invalid && (
+            <small>
+              {!quoted
+                ? 'Get a quote before joining.'
+                : until <= now
+                  ? 'Refresh your quote.'
+                  : 'Set a limit of at least ' + estimate + ' XLM.'}
+            </small>
+          )}
+          <button
+            className="primary"
+            disabled={
+              disabled ||
+              busy ||
+              (!walletNeeded &&
+                (invalid ||
+                  (!demo && !!funds) ||
+                  (feePayer && !demo && consent !== consentFor)))
+            }
+            onClick={() =>
+              walletNeeded
+                ? connect()
+                : submit({ asset, cap: xlm ? cap : mine.amount })
+            }
+          >
+            {demo
+              ? 'Simulate joining as ' + mine.name
+              : !addr
+                ? 'Connect wallet to join'
+                : locked
+                  ? 'Reconnect assigned wallet'
+                  : 'Join checkout'}
+            {demo ? <ArrowRight /> : <Wallet />}
+          </button>
+        </div>
       </div>
     </>
   )

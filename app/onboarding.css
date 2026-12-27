@@ -1,0 +1,45 @@
+/* Constrain the sticky action to the area below currency and wallet setup. */
+.paymentActions,
+.deviceHelp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+.deviceHelp {
+  gap: 7px;
+  margin-top: 9px;
+}
+.deviceHelp a {
+  color: #5039ba;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.approvalGuide,
+.limitReview {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.approvalGuide ol {
+  margin: 5px 0 0;
+  padding-left: 20px;
+}
+.limitReview {
+  border-top: 1px solid #ded9f8;
+  padding-top: 10px;
+}
+.marginChoices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.crewSpace .room :is(.paymentCurrency, .marginChoices) button {
+  min-height: 44px;
+  padding-inline: 4px;
+  font-size: 14px;
+  gap: 4px;
+}
+.marginChoices button[aria-pressed='true'] {
+  background: #5039ba;
+  color: white;
+}

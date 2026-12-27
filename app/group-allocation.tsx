@@ -21,6 +21,13 @@ export function useOwnShare(
 ): [number, PickShare] {
   const key =
     !demo && view?.me === -2 ? 'crew-role-' + view.id + '-' + view.attempt : ''
+  useEffect(() => {
+    if (key && view?.status === 'open') {
+      try {
+        sessionStorage.removeItem(key.replace('crew-role-', 'crew-split-v1-'))
+      } catch {}
+    }
+  }, [key, view?.status])
   const [local, remember] = useState<{ key: string; value: string }>()
   const signature = (s: Share) =>
     JSON.stringify([s.name, decimal(units(s.amount))])
@@ -49,19 +56,23 @@ export function useOwnShare(
 
 export function OwnShareChoice({
   shares,
+  planning = false,
   own,
   setOwn,
   disabled,
 }: {
   shares: Share[]
+  planning?: boolean
   own: number
   setOwn: PickShare
   disabled: boolean
 }) {
   return (
-    <label className="ownerChoice">
-      Are you paying too?
+    <div className="ownerChoice">
+      <label htmlFor="crew-role">Are you paying too?</label>
       <select
+        id="crew-role"
+        aria-describedby="crew-role-help"
         aria-label="Are you paying too? Your role in this order"
         value={own}
         onChange={(e) => setOwn(Number(e.target.value))}
@@ -75,12 +86,16 @@ export function OwnShareChoice({
           </option>
         ))}
       </select>
-      <small>
-        {own >= 0
-          ? 'Pay your share here. Send the other links privately.'
-          : 'Send a separate private link to each payer.'}
+      <small id="crew-role-help" role="status">
+        {planning
+          ? own >= 0
+            ? 'Enter your name in the row marked You. Only the others need links.'
+            : 'List only the people paying. Choose your row above to include yourself.'
+          : own >= 0
+            ? 'Pay your share here. Send the other links privately.'
+            : 'Paying too? Select your name above. Send each other payer a private link.'}
       </small>
-    </label>
+    </div>
   )
 }
 
@@ -103,7 +118,8 @@ function readSplit(key: string): Draft | undefined {
       d.rows.every(
         (r: Row) => typeof r.name === 'string' && typeof r.amount === 'string',
       ) &&
-      d.rows[d.fee]
+      Number.isInteger(d.fee) &&
+      (d.fee === -1 || d.rows[d.fee])
     ) {
       return {
         until: d.until,
@@ -171,7 +187,11 @@ export function Allocation({
   )
   const touched = useRef(false)
   const hasCustom = useRef(custom)
-  const [undo, setUndo] = useState<{ rows: Row[]; fee: number; self: number }>()
+  const [undo, setUndo] = useState<{
+    rows: Row[]
+    fee: number
+    self: number
+  }>()
   const [invalidWallet, reject] = useState('')
   const [checking, check] = useState(false)
   const [issue, report] = useState('')
@@ -275,6 +295,10 @@ export function Allocation({
       focus(0, 'amount')
       return
     }
+    if (fee === -1) {
+      document.getElementById('allocation-fee')?.focus()
+      return
+    }
     if (!demo && hasExpected) {
       check(true)
       report('')
@@ -295,7 +319,6 @@ export function Allocation({
         check(false)
       }
     }
-    clear()
     const ordered = publicationOrder.map((i) => shares[i])
     if (!demo)
       setOwn(
@@ -304,10 +327,13 @@ export function Allocation({
       )
     submit(ordered)
   }
-  const publicationOrder = [
-    rows.findIndex((r) => r.id === fee),
-    ...rows.flatMap((r, index) => (r.id === fee ? [] : [index])),
-  ]
+  const publicationOrder =
+    fee === -1
+      ? rows.map((_, i) => i)
+      : [
+          rows.findIndex((r) => r.id === fee),
+          ...rows.flatMap((r, index) => (r.id === fee ? [] : [index])),
+        ]
   const hasExpected = rows.some((r) => r.restricted || !!r.expected.trim())
   return (
     <div className="allocation">
@@ -325,10 +351,10 @@ export function Allocation({
               set(saved.rows)
               setFee(saved.fee)
               toggle(saved.custom)
-              hasCustom.current = true
+              hasCustom.current = saved.custom
               next.current = saved.rows.length
               notice(true)
-              wallets(true)
+              wallets(saved.rows.some((r) => r.restricted))
               save(undefined)
             }}
           >
@@ -341,9 +367,23 @@ export function Allocation({
       )}
       {restored && (
         <small role="status">
-          Restored names and shares. Add wallet restrictions again before
-          inviting.
+          Restored names, shares and your role.{' '}
+          {rows.some((r) => r.restricted && !r.expected.trim()) &&
+            'Re-enter restricted wallet addresses before inviting.'}
         </small>
+      )}
+      {!demo && (
+        <OwnShareChoice
+          planning
+          shares={shares}
+          own={rows.findIndex((r) => r.id === self)}
+          setOwn={(i) => {
+            touched.current = true
+            setUndo(undefined)
+            identify(rows[i]?.id ?? -1)
+          }}
+          disabled={disabled || checking}
+        />
       )}
       <div className="spread">
         <h2>Split {money(view.total)} USDC</h2>
@@ -390,12 +430,13 @@ export function Allocation({
       </div>
       {rows.map((r, i) => (
         <div key={r.id}>
+          {self === r.id && <span className="selfTag">You</span>}
           <div className="allocLine">
             <Avatar i={i} name={r.name || String(i + 1)} />
             <input
               aria-label={'Participant ' + (i + 1)}
               value={r.name}
-              placeholder={'Name ' + (i + 1)}
+              placeholder={self === r.id ? 'Your name' : 'Name ' + (i + 1)}
               maxLength={40}
               id={'allocation-name' + i}
               aria-invalid={attempted && invalid[i]?.[0] === 'name'}
@@ -433,7 +474,7 @@ export function Allocation({
                 const rest = rows.filter((x) => x.id !== r.id)
                 set(rest)
                 if (self === r.id) identify(-1)
-                if (fee === r.id) setFee(rest[0].id)
+                if (fee === r.id) setFee(demo ? rest[0].id : -1)
               }}
             >
               <X />
@@ -515,38 +556,47 @@ export function Allocation({
           </button>
         </div>
       )}
-      {!demo && (
-        <OwnShareChoice
-          shares={shares}
-          own={rows.findIndex((r) => r.id === self)}
-          setOwn={(i) => {
-            touched.current = true
-            setUndo(undefined)
-            identify(rows[i]?.id ?? -1)
-          }}
-          disabled={disabled || checking}
-        />
-      )}
       <label className="allocationFee">
         Network fee payer
         <select
+          id="allocation-fee"
+          aria-describedby="fee-help"
+          aria-invalid={fee === -1}
+          disabled={disabled || checking}
           value={fee}
           onChange={(e) => {
             touched.current = true
+            setUndo(undefined)
             setFee(+e.target.value)
           }}
         >
+          {fee === -1 && (
+            <option disabled value={-1}>
+              Choose a fee payer
+            </option>
+          )}
           {rows.map((r, i) => (
             <option key={r.id} value={r.id}>
               {r.name.trim() || 'Person ' + (i + 1)}
+              {r.id === self ? ' (you)' : ''}
             </option>
           ))}
         </select>
       </label>
-      <small>
-        {rows.find((r) => r.id === fee)?.name.trim() || 'The selected payer'}{' '}
-        pays up to {decimal(BigInt(rows.length * 100))} XLM in addition to their
-        share. Ask for their agreement.
+      <small
+        id="fee-help"
+        role="status"
+        className={fee === -1 ? 'issueProblem' : undefined}
+      >
+        {fee === -1
+          ? 'You removed the fee payer. Choose someone who agrees to pay'
+          : fee === self
+            ? 'You pay'
+            : (rows.find((r) => r.id === fee)?.name.trim() ||
+                'The selected payer') + ' pays'}{' '}
+        up to {decimal(BigInt(rows.length * 100))} XLM on top of{' '}
+        {self === fee && fee !== -1 ? 'your' : 'their'} share.
+        {fee !== -1 && fee !== self && ' Ask for their agreement.'}
       </small>
       <details
         open={showWallet}
@@ -637,7 +687,7 @@ export function Allocation({
                   </strong>
                 </div>
                 <small>
-                  {index === 0 ? 'Pays network fee · ' : ''}
+                  {index === 0 && fee !== -1 ? 'Pays network fee · ' : ''}
                   {share.expected
                     ? 'Restricted wallet'
                     : rows[i].restricted

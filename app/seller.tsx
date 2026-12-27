@@ -390,7 +390,9 @@ export default function Seller({
         <p>
           {!offline && seed
             ? 'Review the copied details. This order gets a new reference and link. No buyers or approvals carry over.'
-            : 'Enter your name, what you’re selling and the price. Your customer can pay in full or split with friends.'}
+            : offline
+              ? 'Review the sample order, then try paying as the customer.'
+              : 'Check your wallet, enter the order details, then sign to create a link. Your customer can pay alone or split with friends.'}
         </p>
       </div>
       <div className="grid sellerGrid">
@@ -401,12 +403,24 @@ export default function Seller({
           noValidate
         >
           {!offline && (
-            <WalletCheck
-              connect={connect}
-              asset="receive"
-              address={addr}
-              amount={total}
-            />
+            <section
+              className="sellerSetup"
+              aria-label="Receiving wallet setup"
+            >
+              {!addr && (
+                <ol>
+                  <li>Connect Varial on Stellar Testnet.</li>
+                  <li>Get test XLM and enable test USDC if prompted.</li>
+                  <li>Enter the price to check how much you can receive.</li>
+                </ol>
+              )}
+              <WalletCheck
+                connect={connect}
+                asset="receive"
+                address={addr}
+                amount={total}
+              />
+            </section>
           )}
           {saved && (
             <div className="box">
@@ -487,6 +501,7 @@ export default function Seller({
               <div className="field">
                 <Clock3 />
                 <select
+                  aria-describedby="seller-expiry"
                   value={minutes}
                   onChange={(e) => update({ minutes: +e.target.value })}
                 >
@@ -500,6 +515,10 @@ export default function Seller({
               </div>
             </label>
           </div>
+          <small id="seller-expiry">
+            The timer starts when you create the link. All payers must finish
+            signing before it expires.
+          </small>
           <details className="sellerExtras">
             <summary>
               <span>
@@ -650,20 +669,21 @@ export default function Seller({
           <div className="note">
             <UsersRound />
             <div>
-              <b>What happens next?</b>
+              <b>{offline ? 'Try the buyer view' : 'Send one link'}</b>
               <p>
-                Send the link to one customer. They choose how to pay and invite
-                friends if needed. Track the same order in My orders.
+                {offline
+                  ? 'Create the demo order to choose how to pay. No wallet is needed.'
+                  : 'Share the link with one customer. They can invite friends privately. Track payment in My orders.'}
               </p>
             </div>
           </div>
           <div className="note">
             <Ticket />
             <div>
-              <b>Payment and delivery are separate</b>
+              <b>Wait for payment confirmation</b>
               <p>
-                Wait for confirmed payment before fulfilling the order. You
-                handle delivery and any refunds.
+                A signature alone doesn’t confirm payment. You handle delivery
+                and any refunds.
               </p>
             </div>
           </div>
@@ -683,7 +703,7 @@ export default function Seller({
             <b>
               {title} · {reference}
             </b>
-            <p>You will receive · {seller}</p>
+            <p>{seller} receives</p>
             <span className="price">
               {money(total)} <em>USDC</em>
             </span>
@@ -713,12 +733,10 @@ export default function Seller({
             </div>
           )}
           <div className="handoffReview">
-            <b>Who pays and who sends invitations?</b>
+            <b>One link for your customer</b>
             <p>
-              Send one link to your customer. They can pay the total or set up a
-              split and invite each friend privately. You’ll see payment
-              progress here. One buyer covers the network fee. Funds are not
-              reserved before signing.
+              They can pay in full or invite friends to split. One buyer covers
+              the network fee. Creating a link doesn’t reserve funds.
             </p>
           </div>
           <div className="note">
@@ -726,7 +744,7 @@ export default function Seller({
             <p>
               {offline
                 ? 'Next, follow your link as the customer in this demo.'
-                : 'Confirm this exact address. Sign a message to prove wallet control. Your display name is self-reported. No funds move during setup.'}
+                : 'Check the address, then sign in Varial. This verifies wallet control only. Your seller name is unverified. No funds move.'}
             </p>
           </div>
           {error && <div role="alert">{error}</div>}

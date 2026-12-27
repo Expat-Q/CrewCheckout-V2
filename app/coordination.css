@@ -1,0 +1,29 @@
+.crewSpace .room .allocation .ownerChoice {
+  padding: 12px 14px;
+  background: #f7f6ff;
+  border: 1px solid #e4e0fc;
+  border-radius: 14px;
+}
+.crewSpace .room .ownerChoice > label {
+  margin: 0;
+  font-weight: 650;
+}
+.crewSpace .allocation .selfTag {
+  display: inline-block;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  padding: 2px 8px;
+  color: #5030ae;
+  background: #eeeaff;
+  font-size: 13px;
+  font-weight: 650;
+}
+.crewSpace .allocation .selfTag + .allocLine input:first-of-type {
+  border-color: #947be4;
+}
+.crewSpace .room .allocationFee select[aria-invalid='true'] {
+  border-color: #bb4151;
+}
+.crewSpace .room #fee-help {
+  overflow-wrap: anywhere;
+}

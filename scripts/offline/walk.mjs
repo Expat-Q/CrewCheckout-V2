@@ -261,7 +261,12 @@ async function live() {
           if (direct) {
             await click(leader, 'Pay in XLM')
             await click(leader, 'Get live quote')
-            await leader.getByLabel('Maximum spend in XLM').fill('10')
+            const maximum = leader.getByLabel('Maximum spend in XLM')
+            for (const [choice,amount] of [['Exact','3'],['+1%','3.03'],['+5%','3.15']]) {
+              await click(leader,choice)
+              assert.equal(Number(await maximum.inputValue()),Number(amount))
+            }
+            await maximum.fill('10')
           }
           await click(leader, 'Connect wallet to join')
           await leader.getByLabel('I agree to pay the network fee').check()
@@ -291,7 +296,7 @@ async function live() {
         await click(p, 'Join checkout')
         await p
           .locator('.groupHeading h1')
-          .filter({ hasText: 'Waiting for the group' })
+          .filter({ hasText: /Waiting for the group/ })
           .waitFor()
         if (!i) {
           await click(p, 'Leave or change payment')
@@ -300,7 +305,7 @@ async function live() {
           await click(p, 'Join checkout')
           await p
             .locator('.groupHeading h1')
-            .filter({ hasText: 'Waiting for the group' })
+            .filter({ hasText: /Waiting for the group/ })
             .waitFor()
           console.log('Verified leave and rejoin passed')
         }
