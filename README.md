@@ -213,9 +213,5 @@ For hosted deployments (Vercel + Neon PostgreSQL or Cloudflare Worker fallback),
 ### Deep-Dive Documentation
 
 - [Architecture & Trust Boundaries](docs/ARCHITECTURE.md)
-- [Transaction Lifecycle](docs/TRANSACTION-LIFECYCLE.md)
 - [Security Controls](docs/SECURITY.md)
-- [Mainnet & Testnet Isolation](docs/V2-ENVIRONMENTS.md)
 - [Vercel + Neon Deployment Guide](docs/VERCEL.md)
-- [Verified Stellar Ledger Proofs](docs/PROOF.md)
-- [Judge & Reviewer Guide](JUDGES.md)
