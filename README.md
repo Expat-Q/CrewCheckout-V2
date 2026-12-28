@@ -177,6 +177,27 @@ $env:CREW_MAINNET_LIVE = '1'; npm.cmd run dev -- -p 3000
 
 ---
 
+## Verified On-Chain Stellar Transactions
+
+CrewCheckout uses classic multi-source Stellar transactions (no Soroban contracts). Judges can independently verify our live Stellar Testnet settlements and atomic failure rollback directly on Stellar Expert or Horizon:
+
+| Proof Case | Stellar Testnet Transaction Hash | Outcome Verified On-Chain |
+| --- | --- | --- |
+| **2-Wallet Mixed Settlement (USDC + XLM → USDC)** | [`182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0`](https://stellar.expert/explorer/testnet/tx/182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0) *(Ledger `6,494,720`)* | Merchant balance `0 → 10 test USDC`. Payer 1 paid `4 USDC`; Payer 2 spent `3.7937724 XLM` (within `4 XLM` limit) for `6 USDC`. Fee: `200 stroops`. |
+| **2-Wallet Mixed Settlement (Archived Proof)** | [`c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4`](https://stellar.expert/explorer/testnet/tx/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4) *(Ledger `6,399,099`)* | Merchant balance `0 → 10 test USDC`. Payer 1 paid `4 USDC`; Payer 2 spent `2.8825897 XLM` for `6 USDC`. Verifiable locally via `node scripts/proof.mjs`. |
+| **Atomic Rollback Proof (`op_over_sendmax`)** | [`6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0`](https://stellar.expert/explorer/testnet/tx/6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0) | Last conversion exceeded `sendMax` cap → entire transaction rolled back atomically. Merchant stayed at `0`; Payer 1 kept all funds. |
+
+---
+
+## Current Status & Honest Disclosures
+
+- **Practice Demo (`/#demo/2`):** Fully simulated in the browser on one device so anyone can walk through all four stages without a wallet or funds. No transaction is submitted to Stellar in practice mode.
+- **Stellar Testnet Sandbox (`/sandbox`):** Live on Stellar Testnet with real multi-wallet atomic transactions, Passkey & Varial signing, and Horizon reconciliation (74 automated unit/integration tests passing).
+- **Stellar Mainnet (`/mainnet`):** Implemented with official Circle USDC (`GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), dynamic `/fee_stats`, per-network database isolation, and an explicit `CREW_MAINNET_LIVE=1` guard. Full multi-device physical hardware testing and sponsored reserves for 0-XLM Passkey onboarding are still in progress before open commercial launch.
+- **Passkey Browser Support:** Passkey embedded wallets rely on WebAuthn PRF (supported on modern Chrome, Edge, and Safari; browsers without PRF can connect via the Varial desktop extension).
+
+---
+
 ## Verification & Automated Tests
 
 CrewCheckout includes 74 automated tests covering multi-wallet atomic signatures, `pathPaymentStrictReceive` caps, tampered-term rejection, Passkey HKDF derivation, dual-network isolation, durable submission claims, and Horizon reconciliation.
