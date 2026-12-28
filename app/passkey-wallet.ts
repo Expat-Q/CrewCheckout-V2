@@ -10,8 +10,17 @@ type StoredPasskey = {
   label?: string
 }
 
+const IDLE_LOCK_MS = 15 * 60 * 1000
 let activeKeypair: Keypair | null = null
 let activePublicKey = ''
+let unlockedAt = 0
+
+function enforceIdleLock() {
+  if (activeKeypair && Date.now() - unlockedAt > IDLE_LOCK_MS) {
+    activeKeypair = null
+    unlockedAt = 0
+  }
+}
 
 function toBase64Url(bytes: ArrayBuffer | Uint8Array): string {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
@@ -185,6 +194,7 @@ export async function registerPasskey(label = 'Merchant'): Promise<string> {
   const publicKey = keypair.publicKey()
   activeKeypair = keypair
   activePublicKey = publicKey
+  unlockedAt = Date.now()
   try {
     localStorage.setItem(
       STORAGE_KEY,
@@ -202,6 +212,7 @@ export async function unlockPasskey(useSaved = true): Promise<string> {
     throw Error('Unlocked passkey does not match the saved merchant wallet.')
   activeKeypair = keypair
   activePublicKey = publicKey
+  unlockedAt = Date.now()
   try {
     localStorage.setItem(
       STORAGE_KEY,
@@ -226,15 +237,18 @@ export async function exportPasskeySecret(): Promise<string> {
 export function getPasskeyWalletApi(networkPassphrase: string) {
   return {
     async isConnected() {
+      enforceIdleLock()
       return { isConnected: !!activeKeypair }
     },
     async getAddress() {
+      enforceIdleLock()
       return {
         address: activePublicKey,
         error: activeKeypair ? undefined : 'Passkey wallet is locked.',
       }
     },
     async requestAccess() {
+      enforceIdleLock()
       if (activeKeypair && activePublicKey) return { address: activePublicKey }
       const address = await unlockPasskey()
       return { address }
@@ -246,8 +260,10 @@ export function getPasskeyWalletApi(networkPassphrase: string) {
       message: string,
       opts: { address: string; networkPassphrase: string },
     ) {
+      enforceIdleLock()
       if (!activeKeypair || activePublicKey !== opts.address)
         return { error: 'Passkey wallet is locked or switched.' }
+      unlockedAt = Date.now()
       const signedMessage = activeKeypair.signMessage(message)
       return {
         signedMessage,
@@ -258,14 +274,31 @@ export function getPasskeyWalletApi(networkPassphrase: string) {
       xdr: string,
       opts: { address: string; networkPassphrase: string },
     ) {
-      if (!activeKeypair || activePublicKey !== opts.address)
+      enforceIdleLock()
+      if (!activePublicKey || activePublicKey !== opts.address)
         return { error: 'Passkey wallet is locked or switched.' }
-      const sdk = await import('@stellar/stellar-sdk/base')
-      const tx = sdk.TransactionBuilder.fromXDR(xdr, opts.networkPassphrase)
-      tx.sign(activeKeypair)
-      return {
-        signedTxXdr: tx.toXDR(),
-        signerAddress: activePublicKey,
+      try {
+        // Require fresh biometric/PIN confirmation before signing any on-chain transaction.
+        const stored = getStoredPasskey()
+        const { keypair } = await assertWithPrf(stored?.credentialId)
+        if (keypair.publicKey() !== opts.address)
+          return { error: 'Passkey did not match the active wallet.' }
+        activeKeypair = keypair
+        unlockedAt = Date.now()
+        const sdk = await import('@stellar/stellar-sdk/base')
+        const tx = sdk.TransactionBuilder.fromXDR(xdr, opts.networkPassphrase)
+        tx.sign(keypair)
+        return {
+          signedTxXdr: tx.toXDR(),
+          signerAddress: activePublicKey,
+        }
+      } catch (e) {
+        return {
+          error:
+            e instanceof Error
+              ? e.message
+              : 'Passkey approval was cancelled.',
+        }
       }
     },
   }

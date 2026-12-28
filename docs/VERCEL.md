@@ -6,7 +6,7 @@ The Next.js app runs on Node 24 with PostgreSQL. The existing Cloudflare Worker 
 
 ## Import and configure
 
-1. Import Expat-Q/CrewCheckout from main. If Vercel detects multiple projects, select **Import single project** beside **app (Next.js)**. Set the root to `./`, Node to 24.x and keep the default Next.js build and output settings. The wallet directory contains tests.
+1. Import `Expat-Q/CrewCheckout-V2` from `main`. If Vercel detects multiple projects, select **Import single project** beside **app (Next.js)**. Set the root to `./`, Node to 24.x and keep the default Next.js build and output settings. The wallet directory contains tests.
 2. Create a dedicated empty Neon PostgreSQL database. Use a password-authenticated pooled connection string from Neon or connect the [Vercel integration](https://neon.com/docs/guides/vercel-managed-integration). The role needs permission to create tables, functions and triggers. Check that DATABASE_URL includes the database password. This adapter does not request OIDC tokens. Use a separate database and secrets for previews or leave them unconfigured.
 3. Configure these server variables in Production. Leave Vercel system variables enabled. If you created the project before connecting Neon, redeploy after setting the variables.
 
@@ -14,6 +14,8 @@ The Next.js app runs on Node 24 with PostgreSQL. The existing Cloudflare Worker 
 | --- | --- |
 | DATABASE_URL | Neon pooled URL including its TLS settings. Keep it private. |
 | CREW_ORDER_KEY | 64 lowercase hexadecimal characters. Back this up before first use and keep it stable across deployments. The database checks its fingerprint. |
+| CREW_ENVIRONMENT | Required on Vercel: `sandbox` (Testnet only), `mainnet` (Mainnet only), or `dual` (both `/sandbox` and `/mainnet`). |
+| CREW_MAINNET_LIVE | Set to `1` to unlock `/mainnet` (keep `0` until ready for live Mainnet traffic). |
 | CREW_PILOT_PASSWORD | Only for private preview or local PostgreSQL testing. Ignored in production. Use 20–128 printable ASCII characters without spaces and username **crew**. |
 | CRON_SECRET | A third random secret for Vercel's daily request to /api/cron. |
 | CREW_VISIT_SWEEP | Set to 1 for recovery during visits. Defaults to 1 on Vercel. |

@@ -781,6 +781,11 @@ export function createStore(
       'This checkout is no longer open for edits.',
       409,
     )
+    check(
+      o.expires - now() >= 90,
+      'Less than 90 seconds remain. Ask the seller to restart after expiry.',
+      409,
+    )
     const address = wallet(payload.address),
       asset = payload.asset,
       s = o.shares[me]

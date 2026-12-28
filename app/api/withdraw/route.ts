@@ -1,5 +1,5 @@
 import {
-  Asset,
+  Keypair,
   StrKey,
   Transaction,
   TransactionBuilder,
@@ -11,8 +11,44 @@ import { recommendedFee } from '../../../service/stellar.mjs'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+const now = () => Math.floor(Date.now() / 1000)
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+
+let rateMinute = 0
+let rateGlobal = 0
+const rateByAddress = new Map<string, number>()
+
+function allowRate(address: string) {
+  const m = Math.floor(now() / 60)
+  if (rateMinute !== m) {
+    rateMinute = m
+    rateGlobal = 0
+    rateByAddress.clear()
+  }
+  const perAddr = (rateByAddress.get(address) ?? 0) + 1
+  if (++rateGlobal > 120 || perAddr > 30) return false
+  rateByAddress.set(address, perAddr)
+  return true
+}
+
+async function readJsonBody(req: Request, maxBytes = 4096) {
+  const reader = req.body?.getReader()
+  if (!reader) throw Error('Empty body')
+  let raw = ''
+  let size = 0
+  const decode = new TextDecoder()
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    if ((size += value.length) > maxBytes) {
+      await reader.cancel()
+      throw Error('Payload too large')
+    }
+    raw += decode.decode(value, { stream: true })
+  }
+  return JSON.parse(raw + decode.decode())
+}
 
 export async function POST(req: Request) {
   if (!canUsePayments()) return unavailable()
@@ -35,15 +71,17 @@ export async function POST(req: Request) {
 
     let data
     try {
-      data = await req.json()
+      data = await readJsonBody(req, 4096)
     } catch {
-      return reply({ error: 'Invalid request.' }, 400)
+      return reply({ error: 'Invalid or oversized request.' }, 400)
     }
 
     const net = getNetwork()
     const address = data?.address
     if (typeof address !== 'string' || !StrKey.isValidEd25519PublicKey(address))
       return reply({ error: 'Valid Stellar address required.' }, 400)
+    if (!allowRate(address))
+      return reply({ error: 'Too many wallet requests. Try again in a minute.' }, 429)
 
     if (data.action === 'prepare') {
       try {
@@ -169,14 +207,26 @@ export async function POST(req: Request) {
         return reply({ error: 'Invalid signed transaction.' }, 400)
       try {
         const tx = TransactionBuilder.fromXDR(signed, net.passphrase)
+        const op = tx instanceof Transaction ? tx.operations[0] : null
+        const maxTime = Number(tx instanceof Transaction ? tx.timeBounds?.maxTime : 0)
         if (
           !(tx instanceof Transaction) ||
           tx.source !== address ||
           tx.operations.length !== 1 ||
-          tx.operations[0].type !== 'payment'
+          !op ||
+          op.type !== 'payment' ||
+          (op.source && op.source !== address) ||
+          tx.signatures.length !== 1 ||
+          !Number.isSafeInteger(maxTime) ||
+          maxTime <= now() ||
+          maxTime > now() + 300 ||
+          !Keypair.fromPublicKey(address).verify(
+            tx.hash(),
+            tx.signatures[0].signature.value,
+          )
         )
           return reply(
-            { error: 'Withdrawals must be a single payment transaction.' },
+            { error: 'Withdrawals must be a valid, signed single payment transaction.' },
             400,
           )
         const res = await fetch(net.horizonUrl + '/transactions', {
