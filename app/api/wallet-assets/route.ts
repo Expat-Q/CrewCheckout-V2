@@ -1,4 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk/base'
+import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
 import { getNetwork, runWithNetwork } from '../../../service/network.mjs'
 import { units } from '../../../prototype/signatures.mjs'
 
@@ -27,6 +28,7 @@ type HorizonPath = {
 }
 
 export async function GET(req: Request) {
+  if (!canUsePayments()) return unavailable()
   return runWithNetwork(req, async () => {
   const site = req.headers.get('sec-fetch-site')
   if (site && site !== 'same-origin' && site !== 'none')

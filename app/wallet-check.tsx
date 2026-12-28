@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   allowFriendbot,
+  assetLabel,
   isMainnet,
   issuer,
   net,
@@ -183,7 +184,7 @@ async function setupWallet(address: string, fund: boolean) {
     await setupRequest('fund', address)
     return
   }
-  const { sequence, expires, ok } = await setupRequest('prepare', address)
+  const { sequence, expires, ok, fee } = await setupRequest('prepare', address)
   if (ok) return
   const sdk = await import('@stellar/stellar-sdk/base')
   if (
@@ -194,7 +195,7 @@ async function setupWallet(address: string, fund: boolean) {
     throw Error('Check the time on your device and reconnect.')
   const tx = new sdk.TransactionBuilder(new sdk.Account(address, sequence), {
     networkPassphrase: net,
-    fee: '100',
+    fee: typeof fee === 'string' && /^\d+$/.test(fee) ? fee : '100',
     timebounds: { minTime: 0, maxTime: expires },
   })
     .addOperation(
@@ -237,13 +238,22 @@ function WalletAction({
 }) {
   const [busy, wait] = useState(false)
   const [notice, warn] = useState('')
+  const usingPasskey = isPasskeyActive()
+  const walletName = usingPasskey ? 'your Passkey wallet' : 'Varial'
+  const xlmName = isMainnet ? 'XLM' : 'test XLM'
   return (
     <div className="walletAction">
-      <b>{fund ? 'Activate your Testnet wallet' : 'Enable test USDC'}</b>
+      <b>
+        {fund
+          ? 'Activate your Testnet wallet'
+          : isMainnet
+            ? 'Enable USDC'
+            : 'Enable test USDC'}
+      </b>
       <p>
         {fund
           ? 'Friendbot uses your public address to send free test XLM. No real money is involved.'
-          : 'Approve one “Change Trust” in Varial for this wallet. No payment is sent. Stellar reserves 0.5 test XLM and charges a 0.00001 XLM fee.'}
+          : `Approve one “Change Trust” in ${walletName} for this wallet. No payment is sent. Stellar reserves 0.5 ${xlmName} plus a small network fee.`}
       </p>
       <button
         type="button"
@@ -275,7 +285,9 @@ function WalletAction({
         {busy
           ? fund
             ? 'Activating wallet…'
-            : 'Check Varial for approval…'
+            : usingPasskey
+              ? 'Enabling USDC…'
+              : 'Check Varial for approval…'
           : fund
             ? 'Get free test XLM'
             : 'Enable USDC in my wallet'}
@@ -333,7 +345,7 @@ export function WalletCheck(
       const error = await checkFunds(
         JSON.parse(query),
         AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-      ).catch(() => 'Testnet check unavailable. Try again.')
+      ).catch(() => `${networkLabel} check unavailable. Try again.`)
       if (!controller.signal.aborted) set({ query, error })
     }, 450)
     return () => {
@@ -360,16 +372,16 @@ export function WalletCheck(
       ) : (
         <div role="status">
           {!ready ? (
-            'Enter your XLM limit to check funds.'
+            'Enter your spending limit to check funds.'
           ) : !current ? (
-            'Checking your Testnet account…'
+            `Checking your ${networkLabel} account…`
           ) : fund ? (
             'You need test XLM to start using this wallet.'
           ) : enable ? (
             payer ? (
-              'Enable test USDC, then fund your balance. You can also choose XLM.'
+              `Enable ${assetLabel}, then fund your balance. You can also choose XLM.`
             ) : (
-              'Allow this wallet to receive test USDC. This does not add funds.'
+              `Allow this wallet to receive ${assetLabel}. This does not add funds.`
             )
           ) : current.error ? (
             <span className="checkIssue">{current.error}</span>
@@ -378,7 +390,7 @@ export function WalletCheck(
           ) : hasPrice ? (
             'Your trustline has room for this order.'
           ) : (
-            'Test USDC enabled. Enter a price to check capacity.'
+            `${isMainnet ? 'USDC' : 'Test USDC'} enabled. Enter a price to check capacity.`
           )}
         </div>
       )}

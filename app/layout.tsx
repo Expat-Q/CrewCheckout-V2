@@ -1,8 +1,8 @@
 import './styles.css'
 export const metadata = {
-  title: 'CrewCheckout • Group payments',
-  description: 'Create one group checkout on Stellar testnet.',
-  robots: 'noindex, nofollow',
+  title: 'CrewCheckout — Group Payments on Stellar',
+  description:
+    'One checkout. Multiple wallets. One complete payment. Let customers split orders across up to five Stellar wallets and settle 100% in USDC.',
 }
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

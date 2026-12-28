@@ -18,9 +18,14 @@ import {
   units,
   decimal,
   issuer,
+  isMainnet,
+  networkLabel,
+  assetLabel,
+  explorerTxBase,
   type View,
   type Share,
 } from './core'
+import { isPasskeyActive } from './passkey-wallet'
 import { authorized } from './identity'
 import { Dialog, Avatar, OrderPaper } from './ui'
 
@@ -893,7 +898,7 @@ export default function Room({
     const body = [
       demo
         ? 'Practice receipt · no funds moved'
-        : 'CrewCheckout · Stellar testnet',
+        : 'CrewCheckout · ' + networkLabel,
       v.title + ' · ' + v.reference + ' · attempt ' + (v.attempt || 1),
       v.seller + ' · ' + v.merchant,
       'Order received · ' + v.total + ' USDC',
@@ -923,7 +928,8 @@ export default function Room({
     const url = URL.createObjectURL(new Blob([body], { type: 'text/plain' }))
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = (demo ? 'Practice' : 'Testnet') + '-receipt.txt'
+    anchor.download =
+      (demo ? 'Practice' : isMainnet ? 'Mainnet' : 'Testnet') + '-receipt.txt'
     anchor.click()
     setTimeout(() => URL.revokeObjectURL(url), 5000)
   }
@@ -1542,8 +1548,8 @@ export default function Room({
                   </b>
                   <p>
                     {solo
-                      ? 'Continue to review your payment. Starting locks all'
-                      : 'Ask everyone to open their link now. Starting locks all'}
+                      ? 'Continue to review your payment. Starting locks all '
+                      : 'Ask everyone to open their link now. Starting locks all '}
                     shares and gives each person up to five minutes to sign,
                     ending no later than {date(v.expires)}.
                   </p>
@@ -1958,7 +1964,9 @@ export default function Room({
                         {demo
                           ? 'Simulate signing as ' + mine.name
                           : addr === mine.address
-                            ? 'Sign with Varial'
+                            ? isPasskeyActive()
+                              ? 'Sign with Passkey'
+                              : 'Sign with Varial'
                             : 'Connect your signing wallet'}
                         <Wallet />
                       </button>
@@ -2022,9 +2030,7 @@ export default function Room({
                 target="_blank"
                 rel="noreferrer"
                 className="text"
-                href={
-                  'https://horizon-testnet.stellar.org/transactions/' + v.hash
-                }
+                href={explorerTxBase + v.hash}
               >
                 View transaction <ExternalLink />
               </a>
@@ -2092,8 +2098,8 @@ export default function Room({
             </p>
             {!demo && (
               <details>
-                <summary>Stellar testnet details</summary>
-                <p>Test USDC issuer</p>
+                <summary>{networkLabel} details</summary>
+                <p>{isMainnet ? 'USDC issuer' : 'Test USDC issuer'}</p>
                 <code>{issuer}</code>
                 {v.hash && (
                   <>

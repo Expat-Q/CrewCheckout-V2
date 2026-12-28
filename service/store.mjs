@@ -751,7 +751,7 @@ export function createStore(
       })
     o.message =
       o.status === 'settled'
-        ? 'Payment confirmed on Stellar testnet.'
+        ? 'Payment confirmed on ' + getNetwork().label + '.'
         : proof.message ||
           'Payment failed. No contributions settled. A network fee may apply.'
     row.sigs = {}
@@ -1004,7 +1004,13 @@ export function createStore(
     const s = o.shares[me]
     check(!s.signed, 'Your signature was already accepted.', 409)
     try {
-      verifyReply(o.unsigned, o.hash, s.address, payload.signed)
+      verifyReply(
+        o.unsigned,
+        o.hash,
+        s.address,
+        payload.signed,
+        getNetwork().passphrase,
+      )
     } catch {
       check(
         false,
@@ -1018,7 +1024,12 @@ export function createStore(
       save(row)
       return view(row, payload.token)
     }
-    const envelope = combine(o.unsigned, o.hash, sigs)
+    const envelope = combine(
+      o.unsigned,
+      o.hash,
+      sigs,
+      getNetwork().passphrase,
+    )
     try {
       await provider.preflight(o)
     } catch (e) {

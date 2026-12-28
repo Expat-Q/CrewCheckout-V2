@@ -1,7 +1,17 @@
 import { WalletCheck } from './wallet-check'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { ArrowRight, Check, RefreshCw, Wallet } from 'lucide-react'
-import { type View, decimal, units, money, issuer, networkHeaders } from './core'
+import {
+  type View,
+  decimal,
+  units,
+  money,
+  issuer,
+  assetLabel,
+  isMainnet,
+  networkLabel,
+  networkHeaders,
+} from './core'
 
 export function fee(view: View) {
   return decimal(BigInt(view.fee || view.shares.length * 100))
@@ -361,11 +371,13 @@ export function Payment({
                     ? units(cap) > 0n
                       ? 'Short by ' +
                         decimal(-delta) +
-                        ' XLM. Choose a new limit or switch to USDC.'
+                        ' ' +
+                        asset +
+                        '. Choose a new limit or switch to USDC.'
                       : 'Enter a positive amount with up to seven decimal places.'
                     : delta === 0n
                       ? 'No margin for price changes. A higher quote could stop the group.'
-                      : 'Margin above estimate · ' + decimal(delta) + ' XLM'}
+                      : 'Margin above estimate · ' + decimal(delta) + ' ' + asset}
                 </small>
               )}
               {!invalid && (
@@ -392,7 +404,7 @@ export function Payment({
         </div>
       ) : (
         <p>
-          Send {money(mine.amount)} test USDC directly to {view.seller}.
+          Send {money(mine.amount)} {assetLabel} directly to {view.seller}.
         </p>
       )}
       {!demo && (
@@ -410,16 +422,20 @@ export function Payment({
       )}
       <div className="paymentActions">
         <details className="assetInfo">
-          <summary>Test asset and network fee details</summary>
+          <summary>
+            {isMainnet
+              ? 'Asset and network fee details'
+              : 'Test asset and network fee details'}
+          </summary>
           <p>
-            The issuer identifies the exact test USDC asset. A trustline allows
-            a wallet to hold it.
+            The issuer identifies the exact {assetLabel} asset. A trustline
+            allows a wallet to hold it.
           </p>
           <code>{issuer}</code>
           <p>
             Stellar measures fees in stroops. This order’s fee is{' '}
-            {view.shares.length * 100} stroops ({fee(view)} XLM). Only{' '}
-            {view.shares[0].name} pays it.
+            {view.fee || view.shares.length * 100} stroops ({fee(view)} XLM).
+            Only {view.shares[0].name} pays it.
           </p>
         </details>
         {feePayer && (
@@ -435,7 +451,7 @@ export function Payment({
             <code>{addr}</code>
             <p>
               Check this wallet. Signers see all payment details. Wallet
-              addresses and amounts are public on the test network after
+              addresses and amounts are public on {networkLabel} after
               submission.
             </p>
           </div>

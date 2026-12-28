@@ -125,6 +125,15 @@ export class DatabaseSync {
               .reverse()
               .map(({ id }) => match(db.crew, (r) => r.id === id)),
         }
+      case "select c.* from crew c join crew_orders m on c.id=m.id where m.terms!='purged' order by m.rowid desc limit 200":
+        return {
+          all: () =>
+            db.orders
+              .filter((r) => r.terms !== 'purged')
+              .slice(-200)
+              .reverse()
+              .map(({ id }) => match(db.crew, (r) => r.id === id)),
+        }
       case "select id from crew where nextpoll<=? and ((hash is not null and json_extract(body,'$.status') in ('pending','expired','cancelled')) or (json_extract(body,'$.status') in ('open','allocating','signing') and coalesce(json_extract(body,'$.maxtime'),json_extract(body,'$.expires'))<=?)) order by nextpoll limit 100":
         return {
           all: (due, until) =>

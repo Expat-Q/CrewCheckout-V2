@@ -76,6 +76,7 @@ export let eurcIssuer =
   'GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO'
 export let net = 'Test SDF Network ; September 2015'
 export let networkLabel = 'Stellar Testnet'
+export let assetLabel = 'test USDC'
 export let isMainnet = false
 export let allowFriendbot = true
 export let explorerTxBase = 'https://stellar.expert/explorer/testnet/tx/'
@@ -86,6 +87,7 @@ export function configureNetwork(cfg?: ClientNetwork) {
   eurcIssuer = cfg.eurcIssuer
   net = cfg.passphrase
   networkLabel = cfg.label
+  assetLabel = cfg.assetLabel
   isMainnet = cfg.isMainnet
   allowFriendbot = cfg.allowFriendbot
   explorerTxBase = cfg.explorerTxBase

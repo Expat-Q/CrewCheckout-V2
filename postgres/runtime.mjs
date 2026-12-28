@@ -1,4 +1,4 @@
-import { canUseTestnet } from '../service/deployment.mjs'
+import { canUseMainnet, canUsePayments, canUseTestnet } from '../service/deployment.mjs'
 import { database } from './database.mjs'
 import { budget, checkKey, now, sql } from '../edge/storage.mjs'
 import { transact, sweep } from '../edge/coordinator.mjs'
@@ -7,7 +7,7 @@ import { limits } from '../service/gateway.mjs'
 // Reuse the connection pool across requests to a warm function.
 const shared = Symbol.for('crew.postgres.pool')
 export function environment() {
-  if (!canUseTestnet()) throw Error('Sandbox storage is disabled')
+  if (!canUsePayments()) throw Error('Checkout storage is disabled')
   const { DATABASE_URL, CREW_ORDER_KEY, CREW_VISIT_SWEEP, VERCEL } = process.env
   if (!DATABASE_URL && !VERCEL) return null
   if (!DATABASE_URL || !/^[a-f0-9]{64}$/.test(CREW_ORDER_KEY ?? ''))
@@ -57,7 +57,12 @@ export async function health(env) {
   return {
     ready: !!swept && now() - swept <= 180 && !errors && !stale,
     storage: 'PostgreSQL',
-    network: 'Stellar testnet',
+    network:
+      canUseMainnet() && canUseTestnet()
+        ? 'Stellar Mainnet & Testnet'
+        : canUseMainnet()
+          ? 'Stellar Mainnet'
+          : 'Stellar Testnet',
     initialized,
     lastSweep: swept,
     recoveryMode: env.visit ? 'visit-assisted' : 'scheduled',

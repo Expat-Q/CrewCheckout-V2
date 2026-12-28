@@ -79,7 +79,7 @@ export async function POST(req: Request) {
     )
       throw Error()
   } catch {
-    return fail('Use your connected Testnet wallet.', 400)
+    return fail('Use your connected ' + network.label + ' wallet.', 400)
   }
   const { address, action, signed } = data
   let info
@@ -117,7 +117,7 @@ export async function POST(req: Request) {
   try {
     checkSignerAccount(address, info)
   } catch {
-    return fail('Connect a single-signer Testnet wallet.')
+    return fail('Connect a single-signer ' + network.label + ' wallet.')
   }
   const line = info.balances.find(
     (b: { asset_code: string; asset_issuer: string }) =>
@@ -127,27 +127,51 @@ export async function POST(req: Request) {
     return line.is_authorized
       ? reply({ ok: true })
       : fail(
-          'The existing trustline is restricted by its issuer. Use another Testnet account.',
+          'The existing trustline is restricted by its issuer. Use another ' +
+            network.label +
+            ' account.',
         )
-  if (action === 'prepare')
-    return reply({ sequence: info.sequence, expires: now() + 180 })
+  if (action === 'prepare') {
+    let fee = '100'
+    if (network.isMainnet) {
+      try {
+        const fsRes = await fetch(origin + '/fee_stats', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(6000),
+        })
+        if (fsRes.ok) {
+          const stats = await fsRes.json()
+          const p95 = Number(
+            stats?.fee_charged?.p95 || stats?.max_fee?.p90 || '100',
+          )
+          if (Number.isSafeInteger(p95) && p95 > 100)
+            fee = String(Math.min(50000, p95))
+        }
+      } catch {}
+    }
+    return reply({ sequence: info.sequence, expires: now() + 180, fee })
+  }
   let hash
   try {
     if (typeof signed !== 'string') throw Error()
     const tx = TransactionBuilder.fromXDR(signed, network.passphrase)
     if (!(tx instanceof Transaction)) throw Error()
     const expiry = Number(tx.timeBounds?.maxTime)
+    const txFee = Number(tx.fee)
     if (
       !Number.isSafeInteger(expiry) ||
       expiry <= now() ||
-      expiry > now() + 180
+      expiry > now() + 180 ||
+      !Number.isSafeInteger(txFee) ||
+      txFee < 100 ||
+      txFee > 50000
     )
       throw Error()
     const expected = new TransactionBuilder(
       new Account(address, info.sequence),
       {
         networkPassphrase: network.passphrase,
-        fee: '100',
+        fee: String(txFee),
         timebounds: { minTime: 0, maxTime: expiry },
       },
     )
@@ -185,7 +209,14 @@ export async function POST(req: Request) {
       return reply({ ok: true, hash })
     if (result.extras?.result_codes?.operations?.includes('op_low_reserve'))
       return fail(
-        'You need additional test XLM for the reserve. Use Stellar Lab under wallet setup.',
+        network.allowFriendbot
+          ? 'You need additional test XLM for the reserve. Use Stellar Lab under wallet setup.'
+          : 'You need at least 0.5 additional XLM in this wallet to cover the Stellar trustline reserve.',
+      )
+    if (result.extras?.result_codes?.transaction === 'tx_insufficient_fee')
+      return fail(
+        'Stellar network fees surged momentarily. Click Enable USDC to retry with the updated fee.',
+        503,
       )
   } catch {}
   return fail(

@@ -70,6 +70,7 @@ function display(value) {
   return value
 }
 function context(intent) {
+  const assetName = getNetwork().assetLabel
   const lines = []
   if (intent.reference) lines.push('Order ' + display(intent.reference))
   if (Number.isSafeInteger(intent.attempt))
@@ -78,7 +79,7 @@ function context(intent) {
     lines.push(
       'Seller ' + display(intent.seller),
       'Item ' + display(intent.title),
-      'Receive ' + display(intent.total) + ' test USDC',
+      'Receive ' + display(intent.total) + ' ' + assetName,
       'Valid for ' + Number(intent.minutes) + ' minutes',
     )
     for (const [key, label] of Object.entries({
@@ -94,12 +95,12 @@ function context(intent) {
   if (intent.action === 'join') {
     if (intent.merchant) lines.push('Recipient ' + display(intent.merchant))
     if (intent.amount)
-      lines.push('Share ' + display(intent.amount) + ' test USDC')
+      lines.push('Share ' + display(intent.amount) + ' ' + assetName)
     if (intent.asset && intent.asset !== 'USDC')
       lines.push(
         'Maximum spend ' + display(intent.cap) + ' ' + display(intent.asset),
       )
-    else lines.push('Pay directly in test USDC')
+    else lines.push('Pay directly in ' + assetName)
     if (intent.feePayer === true)
       lines.push(
         'You cover the network fee of ' +

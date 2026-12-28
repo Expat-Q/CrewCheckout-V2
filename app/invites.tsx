@@ -10,7 +10,7 @@ import {
   QrCode,
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { money, short, type Share } from './core'
+import { assetLabel, money, networkLabel, short, type Share } from './core'
 import { Dialog } from './ui'
 import './sharing.css'
 
@@ -147,7 +147,7 @@ function PrivateShare({
           </div>
           <small>
             Show only to <bdi>{name}</bdi>. Check that the link opens{' '}
-            {location.host}. Payers need a desktop browser with Varial to sign.
+            {location.host}. Payers can sign with a Passkey wallet or Varial.
           </small>
         </details>
       )}
@@ -179,7 +179,9 @@ export function LeaderShare({
           title +
           ' · ' +
           money(total) +
-          ' test USDC. Open your private link to pay in full or split with friends. Keep this organizer link private. Each friend gets a different link.'
+          ' ' +
+          assetLabel +
+          '. Open your private link to pay in full or split with friends. Keep this organizer link private. Each friend gets a different link.'
         }
         url={url}
       />
@@ -220,7 +222,11 @@ export function Invitation({
     title +
     ' is ' +
     money(amount) +
-    ' USDC on Stellar testnet. ' +
+    ' ' +
+    assetLabel +
+    ' on ' +
+    networkLabel +
+    '. ' +
     (locked
       ? 'Everyone has joined. Open your original invite now to review and sign.'
       : 'Join with your wallet, then reopen this link when the leader starts signing.') +

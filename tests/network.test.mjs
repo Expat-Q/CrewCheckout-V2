@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk'
 import { getNetwork, resolveRequestNetwork } from '../service/network.mjs'
+import { combine, verifyReply } from '../prototype/signatures.mjs'
 import {
   canUseMainnet,
   canUsePayments,
@@ -84,7 +85,8 @@ test('Mainnet build and preflight propagate dynamic surge fee_stats end-to-end',
   }
   const prevFetch = globalThis.fetch
   const merchant = Keypair.random().publicKey()
-  const payer = Keypair.random().publicKey()
+  const payerKey = Keypair.random()
+  const payer = payerKey.publicKey()
   const mainnetUsdc =
     'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
 
@@ -160,6 +162,22 @@ test('Mainnet build and preflight propagate dynamic surge fee_stats end-to-end',
     assert.equal(built.fee, '500')
     const tx = TransactionBuilder.fromXDR(built.unsigned, Networks.PUBLIC)
     assert.equal(tx.fee, '500')
+
+    // Sign with Mainnet passphrase and verify verifyReply + combine succeed on PUBLIC
+    tx.sign(payerKey)
+    const signedXdr = tx.toXDR()
+    assert.equal(
+      verifyReply(built.unsigned, built.hash, payer, signedXdr, Networks.PUBLIC),
+      true,
+    )
+    const combined = combine(
+      built.unsigned,
+      built.hash,
+      { [payer]: signedXdr },
+      Networks.PUBLIC,
+    )
+    const parsedCombined = TransactionBuilder.fromXDR(combined, Networks.PUBLIC)
+    assert.equal(parsedCombined.signatures.length, 1)
 
     await preflight({ ...view, ...built })
   } finally {

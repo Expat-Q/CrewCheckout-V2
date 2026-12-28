@@ -41,11 +41,9 @@ export default function StartPage() {
             <div className="modeTop">
               <ShieldCheck aria-hidden="true" />
               <span className={mainnetLive || mainnetUrl() ? 'pillLive' : 'pillLocked'}>
-                {mainnetLive
+                {mainnetLive || mainnetUrl()
                   ? 'Mainnet · Live USDC'
-                  : mainnetUrl()
-                    ? 'Mainnet · Ready on :3001'
-                    : 'Mainnet · Pre-launch'}
+                  : 'Mainnet · Pre-launch'}
               </span>
             </div>
             <h2>Stellar Mainnet</h2>

@@ -1597,7 +1597,7 @@ export default function Checkout({
                   Open Wallet page (Balances, Withdraw &amp; Export) →
                 </a>
               )}
-              {!addr && !payer && (
+              {!addr && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   {getStoredPasskey() && (
                     <button

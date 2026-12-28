@@ -101,21 +101,38 @@ export function review(unsignedXdr, intent) {
 }
 
 // Use a trusted stored digest from review(), never one supplied in the wallet reply.
-export function combine(unsignedXdr, expectedHashHex, signedByAddress) {
-  const { tx, shares } = inspect(unsignedXdr)
+export function combine(
+  unsignedXdr,
+  expectedHashHex,
+  signedByAddress,
+  networkPassphrase = Networks.TESTNET,
+) {
+  const { tx, shares } = inspect(unsignedXdr, networkPassphrase)
   check(digest(tx) === expectedHashHex, 'Frozen hash mismatch')
   check(signedByAddress && Object.getPrototypeOf(signedByAddress) === Object.prototype &&
     Object.keys(signedByAddress).length === shares.length, 'Wrong signer count')
   for (const { address } of shares) {
     check(Object.hasOwn(signedByAddress, address), 'Missing signer')
-    const sig = verifyOne(tx, expectedHashHex, address, signedByAddress[address])
+    const sig = verifyOne(
+      tx,
+      expectedHashHex,
+      address,
+      signedByAddress[address],
+      networkPassphrase,
+    )
     tx.signatures.push(sig)
   }
   return tx.toXDR()
 }
 
-function verifyOne(tx, expectedHashHex, address, signedXdr) {
-  const reply = parse(signedXdr)
+function verifyOne(
+  tx,
+  expectedHashHex,
+  address,
+  signedXdr,
+  networkPassphrase = Networks.TESTNET,
+) {
+  const reply = parse(signedXdr, networkPassphrase)
   check(digest(reply) === expectedHashHex && reply.signatures.length === 1,
     'Changed body or wrong signature count')
   const key = Keypair.fromPublicKey(address)
@@ -126,10 +143,16 @@ function verifyOne(tx, expectedHashHex, address, signedXdr) {
   return sig
 }
 
-export function verifyReply(unsignedXdr, expectedHashHex, address, signedXdr) {
-  const { tx, shares } = inspect(unsignedXdr)
+export function verifyReply(
+  unsignedXdr,
+  expectedHashHex,
+  address,
+  signedXdr,
+  networkPassphrase = Networks.TESTNET,
+) {
+  const { tx, shares } = inspect(unsignedXdr, networkPassphrase)
   check(digest(tx) === expectedHashHex && shares.some(s => s.address === address),
     'Frozen hash or signer mismatch')
-  verifyOne(tx, expectedHashHex, address, signedXdr)
+  verifyOne(tx, expectedHashHex, address, signedXdr, networkPassphrase)
   return true
 }
