@@ -156,9 +156,24 @@ $env:CREW_MAINNET_LIVE = '1'; npm.cmd run dev -- -p 3000
 
 1. **Merchant creates a link:** Connect Passkey or Varial → enter item name, USDC total, and expiry → copy or share the checkout link.
 2. **Group Leader splits the order:** Open the checkout link → pick **Pay in full** or **Split with friends** (2–5 people, equal or custom shares) → select whether you are paying too → send each friend only their private invite link or QR.
-3. **Participants join:** Each friend opens their private link, connects a wallet, selects **USDC**, **XLM**, or another held Stellar token, and clicks **Join checkout** (no funds move yet).
-4. **Atomic signing & settlement:** Once everyone joins, the group leader clicks **Start signing** (available directly on their own payment screen if participating). Every wallet approves the same frozen transaction. Once all signatures arrive, CrewCheckout submits the transaction to Horizon and confirms settlement.
-5. **Delivery & Receipts:** The merchant sees verified USDC settlement before marking the order delivered. Every buyer can view their receipt and Horizon transaction link in **`#activity`**.
+
+   ![Group Leader Split & Private Invitations](docs/screenshots/group-split-invites.png)
+
+3. **Participants join with USDC, XLM, or any held token:** Each friend opens their private link, connects a wallet, selects their payment asset, and clicks **Join checkout** (no funds move yet).
+
+   ![Participant Checkout Paying in XLM](docs/screenshots/participant-checkout-xlm.png)
+
+4. **Atomic signing & settlement:** Once everyone joins, the group leader clicks **Start signing** (available directly on their own payment screen if participating). Every wallet reviews and signs the exact same frozen transaction envelope.
+
+   ![Ready for Signatures — Start Signing](docs/screenshots/group-ready-to-sign.png)
+
+   ![Participant Review & Sign Screen](docs/screenshots/participant-review-sign.png)
+
+5. **Merchant Settlement & Buyer Receipts:** Once all signatures arrive, CrewCheckout submits the transaction to Horizon and confirms settlement. The merchant sees verified USDC settlement before marking the order delivered, and every buyer receives their own verifiable receipt.
+
+   ![Merchant Payment Received & Delivery Control](docs/screenshots/merchant-payment-received.png)
+
+   ![Buyer Payment Confirmed & Receipt](docs/screenshots/buyer-receipt-confirmed.png)
 
 ---
 
