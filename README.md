@@ -2,7 +2,7 @@
 
 ### One checkout. Multiple wallets. One complete payment.
 
-**Live App:** [crew-checkout.vercel.app](https://crew-checkout.vercel.app) · **X:** [@crewcheckout](https://x.com/crewcheckout) · **Demo Video:** *Yet to be updated*
+**Live App:** [crew-checkout.vercel.app](https://crew-checkout.vercel.app) · **X:** [@crewcheckout](https://x.com/crewcheckout) · **Demo Video:** [Watch on X](https://x.com/crewcheckout/status/2137673386616603045?s=20)
 
 **CrewCheckout** is a non-custodial group payment platform built on **Stellar**. A merchant sends **one payment link**. Customers either pay in full or split the bill across up to five independent wallets—using **USDC, XLM, or any Stellar token they hold**—and the merchant receives **100% of the order in USDC inside a single atomic transaction**.
 
