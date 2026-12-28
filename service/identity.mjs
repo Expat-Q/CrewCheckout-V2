@@ -103,9 +103,13 @@ function context(intent) {
     else lines.push('Pay directly in ' + assetName)
     if (intent.feePayer === true)
       lines.push(
-        'You cover the network fee of ' +
-          Number(intent.feeStroops) +
-          ' stroops',
+        getNetwork().isMainnet
+          ? 'You cover the network fee (up to ' +
+              Number(intent.feeStroops) +
+              ' stroops)'
+          : 'You cover the network fee of ' +
+              Number(intent.feeStroops) +
+              ' stroops',
       )
     else if (intent.feePayer === false)
       lines.push('The first payer covers the network fee')

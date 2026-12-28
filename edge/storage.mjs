@@ -1,5 +1,8 @@
 import { retention } from '../service/retention.mjs'
+import { getNetwork } from '../service/network.mjs'
 import { createHash } from './crypto.mjs'
+
+const netId = () => getNetwork().id
 
 export const digest = (value) =>
   createHash('sha256').update(value).digest('hex')
@@ -60,6 +63,7 @@ export async function checkKey(env) {
 
 export async function readOrders(db, intent) {
   const { id, merchant, reference, action } = intent
+  const net = netId()
   if (['logout', 'challenge'].includes(action)) return []
   if (action === 'activity') {
     if (typeof intent.payer !== 'string' || !/^G[A-Z2-7]{55}$/.test(intent.payer))
@@ -67,7 +71,8 @@ export async function readOrders(db, intent) {
     return (
       await sql(
         db,
-        'SELECT version,payload FROM crew_order WHERE payload LIKE ? ORDER BY rowid DESC LIMIT 100',
+        'SELECT version,payload FROM crew_order WHERE network=? AND payload LIKE ? ORDER BY rowid DESC LIMIT 100',
+        net,
         '%"' + intent.payer + '"%',
       ).all()
     ).results.reverse()
@@ -78,7 +83,8 @@ export async function readOrders(db, intent) {
       return (
         await sql(
           db,
-          "SELECT version,payload FROM crew_order WHERE merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
+          "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
+          net,
           merchant,
           Number.isSafeInteger(intent.offset) &&
             intent.offset >= 0 &&
@@ -90,7 +96,8 @@ export async function readOrders(db, intent) {
     if (typeof reference !== 'string') return []
     const row = await sql(
       db,
-      'SELECT version,payload FROM crew_order WHERE merchant=? AND ref=?',
+      'SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND ref=?',
+      net,
       merchant,
       reference.trim().normalize('NFKC').trim().toLowerCase(),
     ).first()
@@ -99,7 +106,8 @@ export async function readOrders(db, intent) {
   if (typeof id !== 'string') return []
   const row = await sql(
     db,
-    'SELECT version,payload FROM crew_order WHERE id=?',
+    'SELECT version,payload FROM crew_order WHERE network=? AND id=?',
+    net,
     id,
   ).first()
   return row ? [row] : []
@@ -119,19 +127,22 @@ export async function writeOrder(db, data, version) {
       ? (o.maxTime ?? o.expires)
       : (retention(o)?.at ?? null)
   const stale = checking ? (o.reviewSince ?? o.maxTime) + 600 : null
+  const net = netId()
   const args = [JSON.stringify(data), activeSource, due, stale, now(), id]
   try {
     const cmd = version
       ? sql(
           db,
-          'UPDATE crew_order SET payload=?,source=?,due=?,stale=?,updated=?,version=version+1 WHERE id=? AND version=? RETURNING version',
+          'UPDATE crew_order SET payload=?,source=?,due=?,stale=?,updated=?,version=version+1 WHERE id=? AND network=? AND version=? RETURNING version',
           ...args,
+          net,
           version,
         )
       : sql(
           db,
-          'INSERT INTO crew_order(payload,source,due,stale,updated,id,merchant,ref,version) VALUES(?,?,?,?,?,?,?,?,1) RETURNING version',
+          'INSERT INTO crew_order(payload,source,due,stale,updated,id,network,merchant,ref,version) VALUES(?,?,?,?,?,?,?,?,?,1) RETURNING version',
           ...args,
+          net,
           merchant,
           ref,
         )
@@ -181,6 +192,7 @@ export function snapshot(rows) {
 }
 
 export async function credentials(db, cookie, proof) {
+  const net = netId()
   const key = cookie.match(/(?:^|;\s*)crew_view=([\w-]{43})(?:;|$)/)?.[1]
   const sessions = new Map(),
     pending = new Map()
@@ -188,7 +200,7 @@ export async function credentials(db, cookie, proof) {
     const row = await sql(
       db,
       'SELECT payload FROM crew_auth WHERE digest=? AND expiry>?',
-      digest('session/' + key),
+      digest(net + '/session/' + key),
       Date.now(),
     ).first()
     if (row) sessions.set(key, JSON.parse(row.payload))
@@ -199,7 +211,7 @@ export async function credentials(db, cookie, proof) {
     const row = await sql(
       db,
       'DELETE FROM crew_auth WHERE digest=? RETURNING payload',
-      digest('proof/' + nonce),
+      digest(net + '/proof/' + nonce),
     ).first()
     if (row) pending.set(nonce, JSON.parse(row.payload))
   }
@@ -211,12 +223,12 @@ export async function credentials(db, cookie, proof) {
         await sql(
           db,
           'DELETE FROM crew_auth WHERE digest=?',
-          digest('session/' + key),
+          digest(net + '/session/' + key),
         ).run()
       for (const [k, v] of s)
-        if (k !== key) await add('session/' + k, v.expiry, v)
+        if (k !== key) await add(net + '/session/' + k, v.expiry, v)
       for (const [k, v] of p)
-        if (k !== nonce) await add('proof/' + k, v.expires, v)
+        if (k !== nonce) await add(net + '/proof/' + k, v.expires, v)
     },
   }
   async function add(k, expiry, v) {

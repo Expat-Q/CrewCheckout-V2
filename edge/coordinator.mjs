@@ -1,5 +1,6 @@
 import { createStore } from '../service/store.mjs'
 import { createGateway } from '../service/gateway.mjs'
+import { getNetwork } from '../service/network.mjs'
 import * as stellar from '../service/stellar.mjs'
 import {
   sql,
@@ -83,10 +84,12 @@ export async function sweep(env, deadline = Infinity) {
     'DELETE FROM crew_budget WHERE minute<?',
     Math.floor(now() / 60),
   ).run()
+  const net = getNetwork().id
   const rows = (
     await sql(
       db,
-      'SELECT version,payload FROM crew_order WHERE due<=? ORDER BY CASE WHEN source IS NOT NULL THEN 0 ELSE 1 END, due LIMIT 25',
+      'SELECT version,payload FROM crew_order WHERE network=? AND due<=? ORDER BY CASE WHEN source IS NOT NULL THEN 0 ELSE 1 END, due LIMIT 25',
+      net,
       now(),
     ).all()
   ).results

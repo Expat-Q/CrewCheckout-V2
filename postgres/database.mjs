@@ -42,9 +42,26 @@ export function database(url) {
   let ready
   async function install() {
     const { rows } = await pool.query(
-      "SELECT to_regclass('crew_schema_v1') IS NOT NULL AS installed",
+      "SELECT to_regclass('crew_schema_v2') IS NOT NULL AS v2, to_regclass('crew_schema_v1') IS NOT NULL AS v1",
     )
-    if (rows[0].installed) return
+    if (rows[0].v2) return
+    if (rows[0].v1) {
+      // Idempotent v1 -> v2 upgrade adding per-network isolation on existing Neon DBs.
+      await pool.query(`
+        SELECT pg_advisory_xact_lock(720941452);
+        ALTER TABLE crew_order ADD COLUMN IF NOT EXISTS network text NOT NULL DEFAULT 'testnet';
+        ALTER TABLE crew_order DROP CONSTRAINT IF EXISTS crew_order_source_key;
+        ALTER TABLE crew_order DROP CONSTRAINT IF EXISTS crew_order_merchant_ref_key;
+        CREATE UNIQUE INDEX IF NOT EXISTS crew_order_network_source_key ON crew_order(network, source) WHERE source IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS crew_order_network_merchant_ref_key ON crew_order(network, merchant, ref);
+        CREATE INDEX IF NOT EXISTS crew_due_net ON crew_order(network, due);
+        CREATE INDEX IF NOT EXISTS crew_stale_net ON crew_order(network, stale);
+        CREATE INDEX IF NOT EXISTS crew_history_net ON crew_order(network, merchant, rowid DESC);
+        CREATE TABLE IF NOT EXISTS crew_schema_v2 (installed_at timestamptz PRIMARY KEY);
+        INSERT INTO crew_schema_v2 SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v2);
+      `)
+      return
+    }
     const schema = await readFile(
       join(process.cwd(), 'postgres/schema.sql'),
       'utf8',
@@ -64,7 +81,8 @@ export function database(url) {
       } catch (error) {
         if (error.code !== '23505') throw error
         const field =
-          error.constraint === 'crew_order_source_key'
+          error.constraint === 'crew_order_source_key' ||
+          error.constraint === 'crew_order_network_source_key'
             ? 'crew_order.source'
             : error.table
         throw new Error('UNIQUE constraint failed: ' + field, { cause: error })

@@ -1,6 +1,7 @@
 // Authentication boundary for the HTTP API. Store functions are internal only.
 import { randomBytes } from 'node:crypto'
 import { challenge, verify } from './identity.mjs'
+import { getNetwork } from './network.mjs'
 function requireThat(ok, message, status = 403) {
   if (!ok)
     throw Object.assign(new Error(message), {
@@ -180,6 +181,15 @@ export function createGateway(
       verify(intent, proof, origin, intent.address, pending)
       const view = await store.handle({ action: 'get', id, token })
       const index = view.me
+      const minFee = index === 0 ? 100 * view.shares.length : 0
+      const maxFee =
+        index === 0
+          ? (getNetwork().isMainnet ? 50000 : 100) * view.shares.length
+          : 0
+      const feeOk =
+        Number.isSafeInteger(intent.feeStroops) &&
+        intent.feeStroops >= minFee &&
+        intent.feeStroops <= maxFee
       requireThat(
         index >= 0 &&
           view.status === 'open' &&
@@ -188,7 +198,7 @@ export function createGateway(
           intent.attempt === view.attempt &&
           intent.amount === view.shares[index].amount &&
           intent.feePayer === (index === 0) &&
-          intent.feeStroops === (index === 0 ? 100 * view.shares.length : 0),
+          feeOk,
         'Your invitation changed. Reopen the latest link and review your share.',
         409,
       )

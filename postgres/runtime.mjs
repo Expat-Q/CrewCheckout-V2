@@ -1,4 +1,5 @@
 import { canUseMainnet, canUsePayments, canUseTestnet } from '../service/deployment.mjs'
+import { runWithNetworkMode } from '../service/network.mjs'
 import { database } from './database.mjs'
 import { budget, checkKey, now, sql } from '../edge/storage.mjs'
 import { transact, sweep } from '../edge/coordinator.mjs'
@@ -34,8 +35,22 @@ export async function checkout(env, data, origin, cookie) {
 }
 
 // Reserve time for a final in-flight Horizon lookup and durable write.
-export function recover(env) {
-  return sweep(env, Date.now() + 20000)
+export async function recover(env) {
+  const deadline = Date.now() + 20000
+  const useTestnet = canUseTestnet()
+  const useMainnet = canUseMainnet()
+  if (useTestnet && useMainnet) {
+    const mid = Date.now() + 10000
+    const a = await runWithNetworkMode('testnet', () => sweep(env, mid))
+    const b = await runWithNetworkMode('mainnet', () => sweep(env, deadline))
+    return {
+      examined: a.examined + b.examined,
+      errors: a.errors + b.errors,
+      stale: Math.max(a.stale, b.stale),
+    }
+  }
+  const mode = useMainnet ? 'mainnet' : 'testnet'
+  return runWithNetworkMode(mode, () => sweep(env, deadline))
 }
 
 export async function visitSweep(env) {

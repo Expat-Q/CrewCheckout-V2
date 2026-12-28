@@ -829,10 +829,15 @@ export function createStore(
       isCustomToken && Array.isArray(payload.path) && payload.path.length <= 5
         ? payload.path
         : undefined
+    const minFee = me === 0 ? 100 * o.shares.length : 0
+    const maxFee =
+      me === 0 ? (getNetwork().isMainnet ? 50000 : 100) * o.shares.length : 0
     check(
       (payload.feePayer === undefined || payload.feePayer === (me === 0)) &&
         (payload.feeStroops === undefined ||
-          payload.feeStroops === (me === 0 ? 100 * o.shares.length : 0)) &&
+          (Number.isSafeInteger(payload.feeStroops) &&
+            payload.feeStroops >= minFee &&
+            payload.feeStroops <= maxFee)) &&
         (payload.amount === undefined ||
           amount(payload.amount) === amount(s.amount)) &&
         (payload.merchant === undefined || o.merchant === payload.merchant) &&

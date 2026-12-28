@@ -18,19 +18,21 @@ CREATE TABLE IF NOT EXISTS crew_budget (
 CREATE TABLE IF NOT EXISTS crew_order (
   id text PRIMARY KEY,
   rowid bigint GENERATED ALWAYS AS IDENTITY,
+  network text NOT NULL DEFAULT 'testnet',
   version integer NOT NULL,
   merchant text NOT NULL,
   ref text NOT NULL,
   payload text NOT NULL,
-  source text UNIQUE,
+  source text,
   due bigint,
   stale bigint,
   updated bigint NOT NULL,
-  UNIQUE(merchant, ref)
+  UNIQUE(network, source),
+  UNIQUE(network, merchant, ref)
 );
-CREATE INDEX IF NOT EXISTS crew_due ON crew_order(due);
-CREATE INDEX IF NOT EXISTS crew_stale ON crew_order(stale);
-CREATE INDEX IF NOT EXISTS crew_history ON crew_order(merchant, rowid DESC);
+CREATE INDEX IF NOT EXISTS crew_due ON crew_order(network, due);
+CREATE INDEX IF NOT EXISTS crew_stale ON crew_order(network, stale);
+CREATE INDEX IF NOT EXISTS crew_history ON crew_order(network, merchant, rowid DESC);
 CREATE TABLE IF NOT EXISTS crew_claim (claim text PRIMARY KEY, owner text NOT NULL);
 
 -- A duplicate rolls back the order write, including its version increment.
@@ -52,7 +54,7 @@ BEGIN
   END IF;
 
   INSERT INTO crew_claim(claim, owner)
-    SELECT NEW.merchant || '/' || (item ->> 'request'), NEW.id
+    SELECT NEW.network || '/' || NEW.merchant || '/' || (item ->> 'request'), NEW.id
     FROM json_array_elements(journal -> 'requests') WITH ORDINALITY AS requests(item, position_no)
     WHERE position_no > previous_count;
 
@@ -77,3 +79,6 @@ $$;
 CREATE TABLE IF NOT EXISTS crew_schema_v1 (installed_at timestamptz PRIMARY KEY);
 INSERT INTO crew_schema_v1
   SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v1);
+CREATE TABLE IF NOT EXISTS crew_schema_v2 (installed_at timestamptz PRIMARY KEY);
+INSERT INTO crew_schema_v2
+  SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v2);

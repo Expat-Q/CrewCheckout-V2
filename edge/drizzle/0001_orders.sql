@@ -10,22 +10,24 @@ CREATE TABLE IF NOT EXISTS crew_budget (minute INTEGER, action TEXT, used INTEGE
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS crew_order (
  id TEXT PRIMARY KEY,
+ network TEXT NOT NULL DEFAULT 'testnet',
  version INTEGER NOT NULL,
  merchant TEXT NOT NULL,
  ref TEXT NOT NULL,
  payload TEXT NOT NULL,
- source TEXT UNIQUE,
+ source TEXT,
  due INTEGER,
  stale INTEGER,
  updated INTEGER NOT NULL,
- UNIQUE(merchant,ref)
+ UNIQUE(network,source),
+ UNIQUE(network,merchant,ref)
 );
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS crew_due ON crew_order(due);
+CREATE INDEX IF NOT EXISTS crew_due ON crew_order(network,due);
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS crew_stale ON crew_order(stale);
+CREATE INDEX IF NOT EXISTS crew_stale ON crew_order(network,stale);
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS crew_history ON crew_order(merchant);
+CREATE INDEX IF NOT EXISTS crew_history ON crew_order(network,merchant);
 --> statement-breakpoint
 -- These secondary keys are never transferable, including on retry.
 CREATE TABLE IF NOT EXISTS crew_claim (claim TEXT PRIMARY KEY, owner TEXT NOT NULL);

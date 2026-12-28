@@ -49,6 +49,10 @@ export function runWithNetwork(req, fn) {
   return requestNetwork.run(mode, fn)
 }
 
+export function runWithNetworkMode(mode, fn) {
+  return requestNetwork.run(mode === 'mainnet' ? 'mainnet' : 'testnet', fn)
+}
+
 export function getNetwork(
   env = typeof process === 'undefined' ? {} : process.env,
 ) {
