@@ -24,16 +24,16 @@ export function checkSignerAccount(address, account) {
 }
 
 const digest = tx => Buffer.from(tx.hash()).toString('hex')
-function parse(xdr) {
+function parse(xdr, networkPassphrase = Networks.TESTNET) {
   check(typeof xdr === 'string' && xdr.length <= 8192, 'Invalid envelope size')
-  const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET)
+  const tx = TransactionBuilder.fromXDR(xdr, networkPassphrase)
   check(tx instanceof Transaction && tx.toEnvelope().type === 'envelopeTypeTx' &&
     tx.toXDR() === xdr, 'Expected canonical v1 XDR')
   return tx
 }
 
-function inspect(unsignedXdr) {
-  const tx = parse(unsignedXdr)
+function inspect(unsignedXdr, networkPassphrase = Networks.TESTNET) {
+  const tx = parse(unsignedXdr, networkPassphrase)
   const ops = tx.operations
   check(!tx.signatures.length && ops.length >= 1 && ops.length <= 5, 'Expected unsigned group transaction')
   check(tx.tx.ext.type === 'v0' && tx.tx.cond.type === 'precondTime' &&
@@ -53,8 +53,10 @@ function inspect(unsignedXdr) {
   const shares = ops.map(op => {
     check(op.destination === merchant, 'Inconsistent merchant')
     const direct = op.type === 'payment'
-    check(direct || (op.type === 'pathPaymentStrictReceive' && op.sendAsset.isNative() &&
-      op.path.length === 0), 'Unsupported operation or route')
+    const validPath =
+      op.type === 'pathPaymentStrictReceive' &&
+      (op.sendAsset.isNative() ? op.path.length === 0 : op.path.length <= 5)
+    check(direct || validPath, 'Unsupported operation or route')
     const dest = direct ? op.asset : op.destAsset
     check(!dest.isNative() && !sources.includes(dest.issuer) && merchant !== dest.issuer,
       'Invalid settlement asset or issuer')
@@ -62,8 +64,16 @@ function inspect(unsignedXdr) {
     check(asset === dest.toString(), 'Inconsistent settlement asset')
     const amount = units(direct ? op.amount : op.destAmount)
     total += amount
-    return { address: op.source, amount, sendAsset: direct ? asset : 'native',
-      sendMax: direct ? amount : units(op.sendMax) }
+    return {
+      address: op.source,
+      amount,
+      sendAsset: direct
+        ? asset
+        : op.sendAsset.isNative()
+          ? 'native'
+          : op.sendAsset.toString(),
+      sendMax: direct ? amount : units(op.sendMax),
+    }
   })
   return { tx, merchant, asset, total, shares }
 }
@@ -71,8 +81,13 @@ function inspect(unsignedXdr) {
 // Call BEFORE freeze/signing with independently authenticated, ordered commitments.
 // Asset identifiers use "CODE:G..." or "native". Fee is total stroops.
 export function review(unsignedXdr, intent) {
-  const { tx, merchant, asset, total, shares } = inspect(unsignedXdr)
-  check(intent.network === Networks.TESTNET && intent.merchant === merchant && intent.asset === asset &&
+  const network = intent.network
+  check(
+    network === Networks.TESTNET || network === Networks.PUBLIC,
+    'Invoice mismatch',
+  )
+  const { tx, merchant, asset, total, shares } = inspect(unsignedXdr, network)
+  check(intent.merchant === merchant && intent.asset === asset &&
     units(intent.total) === total && intent.sequence === tx.sequence && intent.fee === tx.fee &&
     intent.maxTime === tx.timeBounds.maxTime && Array.isArray(intent.shares) &&
     intent.shares.length === shares.length, 'Invoice mismatch')

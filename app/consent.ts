@@ -28,7 +28,7 @@ async function record(v: View, address: string) {
     v.shares.length,
     s.amount,
     s.asset,
-    s.asset === 'XLM' ? s.cap : s.amount,
+    s.asset && s.asset !== 'USDC' ? s.cap : s.amount,
     s.address,
   ])
   return { key, value }
@@ -59,24 +59,78 @@ export async function checkConsent(v: View, address: string) {
     return
   }
   const s = v.shares[v.me]
+  const lines = [
+    'This tab has no saved approval. Verify these details with your original invitation before signing.',
+    v.title + ' · ' + v.reference,
+    v.seller + ' · ' + v.merchant,
+    'Your share is ' + s.amount + ' of ' + v.total + ' USDC.',
+    s.asset && s.asset !== 'USDC'
+      ? 'Maximum spend ' + s.cap + ' ' + s.asset + '.'
+      : 'Pay directly in USDC.',
+    v.me === 0
+      ? 'Network fee ' +
+        ((v.fee ? Number(v.fee) : v.shares.length * 100) / 1e7).toFixed(7) +
+        ' XLM.'
+      : 'No network fee for your wallet.',
+    'Do these details match?',
+  ]
+  const confirmed = await confirmInDialog(lines)
+  if (!confirmed) throw Error('Review cancelled. No signature was sent.')
+}
+
+function confirmInDialog(lines: string[]): Promise<boolean> {
   if (
-    !window.confirm(
-      [
-        'This tab has no saved approval. Verify these details with your original invitation before signing.',
-        v.title + ' · ' + v.reference,
-        v.seller + ' · ' + v.merchant,
-        'Your share is ' + s.amount + ' of ' + v.total + ' test USDC.',
-        s.asset === 'XLM'
-          ? 'Maximum spend ' + s.cap + ' XLM.'
-          : 'Pay directly in test USDC.',
-        v.me === 0
-          ? 'Network fee ' +
-            ((v.shares.length * 100) / 1e7).toFixed(7) +
-            ' XLM.'
-          : 'No network fee for your wallet.',
-        'Do these details match?',
-      ].join('\n\n'),
+    typeof document === 'undefined' ||
+    typeof HTMLDialogElement === 'undefined'
+  ) {
+    return Promise.resolve(
+      typeof window !== 'undefined' && typeof window.confirm === 'function'
+        ? window.confirm(lines.join('\n\n'))
+        : false,
     )
-  )
-    throw Error('Review cancelled. No signature was sent.')
+  }
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog')
+    dialog.style.cssText =
+      'max-width:460px;width:92%;border:1px solid #d5ded4;border-radius:16px;padding:24px;background:#ffffff;color:#073e34;font-family:Manrope,sans-serif;box-shadow:0 24px 48px rgba(7,62,52,0.22);'
+    const title = document.createElement('h2')
+    title.textContent = 'Confirm payment details'
+    title.style.cssText = 'margin:0 0 12px;font-size:20px;font-weight:700;'
+    dialog.appendChild(title)
+    for (const line of lines) {
+      const p = document.createElement('p')
+      p.textContent = line
+      p.style.cssText =
+        'margin:0 0 10px;font-size:14px;line-height:1.5;word-break:break-word;'
+      dialog.appendChild(p)
+    }
+    const bar = document.createElement('div')
+    bar.style.cssText =
+      'display:flex;gap:10px;justify-content:flex-end;margin-top:18px;'
+    const cancel = document.createElement('button')
+    cancel.type = 'button'
+    cancel.textContent = 'Cancel'
+    cancel.style.cssText =
+      'padding:10px 16px;border-radius:9px;border:1px solid #d5ded4;background:#fff;color:#073e34;font-weight:650;cursor:pointer;'
+    const ok = document.createElement('button')
+    ok.type = 'button'
+    ok.textContent = 'Details match · Continue'
+    ok.style.cssText =
+      'padding:10px 18px;border-radius:9px;border:0;background:#073e34;color:#fff;font-weight:650;cursor:pointer;'
+    const finish = (answer: boolean) => {
+      dialog.close()
+      dialog.remove()
+      resolve(answer)
+    }
+    cancel.onclick = () => finish(false)
+    ok.onclick = () => finish(true)
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault()
+      finish(false)
+    })
+    bar.append(cancel, ok)
+    dialog.appendChild(bar)
+    document.body.appendChild(dialog)
+    dialog.showModal()
+  })
 }

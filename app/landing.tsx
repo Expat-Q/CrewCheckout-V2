@@ -3,6 +3,10 @@ import {
   Link2,
   UsersRound,
   ReceiptText,
+  ShieldCheck,
+  Zap,
+  ArrowLeftRight,
+  Globe,
   Check,
   ArrowUpRight,
   Play,
@@ -114,7 +118,9 @@ export default function Landing({
       const saved = history.state?.landing
       if (
         !saved ||
-        !['', '#home', '#steps', '#uses', '#questions'].includes(location.hash)
+        !['', '#home', '#steps', '#stellar', '#uses', '#questions'].includes(
+          location.hash,
+        )
       )
         return
       if (typeof saved.amount === 'string') setAmount(saved.amount)
@@ -129,6 +135,35 @@ export default function Landing({
     restore()
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
+  }, [])
+  useEffect(() => {
+    const sections = Array.from(
+      document.querySelectorAll<HTMLElement>('.paperHome main > section'),
+    )
+    if (!sections.length) return
+    if (
+      typeof IntersectionObserver === 'undefined' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      sections.forEach((el) => el.classList.add('inView'))
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('inView')
+            observer.unobserve(entry.target)
+          }
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+    )
+    sections.forEach((el, i) => {
+      if (i === 0) el.classList.add('inView')
+      else observer.observe(el)
+    })
+    return () => observer.disconnect()
   }, [])
   function scroll(id: string) {
     expand(false)
@@ -179,6 +214,9 @@ export default function Landing({
             <button data-route="walk" onClick={() => scroll('steps')}>
               How it works
             </button>
+            <button data-route="stellar" onClick={() => scroll('stellar')}>
+              Why Stellar
+            </button>
             <button data-route="uses" onClick={() => scroll('uses')}>
               Use cases
             </button>
@@ -196,17 +234,9 @@ export default function Landing({
             )}
           </nav>
           <a
-            className="signin"
-            href={
-              offline ? '#create' : (hosted ? '/sandbox' : '') + '#overview'
-            }
-            data-route="orders"
-          >
-            {offline ? 'Seller demo' : 'Seller orders'}
-          </a>
-          <a
             className="solid"
-            href={offline ? '#create' : (hosted ? '/sandbox' : '') + '#setup'}
+            href={offline ? '#create' : hosted ? '/start' : '#setup'}
+            data-route="start"
           >
             Get started <ArrowUpRight />
           </a>
@@ -225,6 +255,10 @@ export default function Landing({
       <main>
         <section className="frame lead">
           <div>
+            <div className="stellarPill">
+              <Zap />
+              Powered by Stellar · Atomic Multi-Wallet USDC
+            </div>
             <h1>
               One order.
               <br />
@@ -238,17 +272,29 @@ export default function Landing({
               <a
                 className="solid"
                 data-route="sell"
-                href={hosted ? '/sandbox#create' : '#create'}
+                href={offline ? '#create' : hosted ? '/start' : '#setup'}
               >
-                Create a payment link <ArrowUpRight />
+                Get started <ArrowUpRight />
               </a>
-              <button data-route="demo" onClick={() => start(2)}>
-                <Play /> Walk through a sale
+              <button
+                className="outline"
+                data-route="demo"
+                onClick={() => start(2)}
+              >
+                <Play /> Try demo
               </button>
             </div>
-            <small>
-              {offline ? 'Practice mode' : 'Stellar Testnet'} · No real funds
-            </small>
+            <p className="networkNote">
+              {offline ? (
+                'Practice mode · No real funds'
+              ) : (
+                <>
+                  Built for <b>Stellar Mainnet</b> (Real USDC) &amp;{' '}
+                  <b>Testnet Sandbox</b> (Free practice).{' '}
+                  {hosted && <a href="/start">Choose mode →</a>}
+                </>
+              )}
+            </p>
           </div>
           <div
             className="papers"
@@ -323,6 +369,60 @@ export default function Landing({
                 complete payment.
               </p>
             </article>
+          </div>
+        </section>
+        <section id="stellar" className="stellarBand">
+          <div className="frame stellarSplit">
+            <div className="stellarHead">
+              <span className="stellarEyebrow">Built on Stellar</span>
+              <h2>
+                All-or-nothing group settlement.{' '}
+                <i>Zero escrow. Zero custody.</i>
+              </h2>
+              <p>
+                CrewCheckout coordinates approvals off-chain, then Stellar
+                executes every payer’s share inside one native atomic
+                transaction—no smart-contract risk and no pooled funds.
+              </p>
+            </div>
+            <div className="stellarGrid">
+              <article>
+                <ShieldCheck />
+                <h3>One atomic Stellar transaction</h3>
+                <p>
+                  Up to five independent wallets sign the exact same
+                  transaction. Either the merchant receives 100% of the USDC
+                  total, or nobody’s funds move.
+                </p>
+              </article>
+              <article>
+                <ArrowLeftRight />
+                <h3>Built-in XLM → USDC conversion</h3>
+                <p>
+                  Buyers can pay directly in USDC or use XLM with a strict
+                  spending limit. Stellar’s native path payments convert XLM to
+                  exact USDC at settlement.
+                </p>
+              </article>
+              <article>
+                <Zap />
+                <h3>~5-second finality, fraction-of-a-cent fees</h3>
+                <p>
+                  Classic Stellar operations confirm in seconds for roughly
+                  0.00001 XLM per share, with every receipt independently
+                  verifiable on Stellar Horizon.
+                </p>
+              </article>
+              <article>
+                <Globe />
+                <h3>Global USDC &amp; local currency rails</h3>
+                <p>
+                  Merchants settle in Stellar USDC and can connect to Stellar’s
+                  regulated anchor ecosystem—including MoneyGram Access and
+                  regional fiat rails—to cash out locally.
+                </p>
+              </article>
+            </div>
           </div>
         </section>
         <section className="frame ideas" id="uses">
@@ -411,10 +511,13 @@ export default function Landing({
         <section className="outro">
           <div className="frame">
             <h2>
-              Ready for your <i>first order?</i>
+              Ready for your <i>first payment link?</i>
             </h2>
-            <a href={hosted ? '/sandbox#create' : '#create'} className="solid">
-              Create a payment link <ArrowUpRight />
+            <a
+              href={offline ? '#create' : hosted ? '/start' : '#setup'}
+              className="solid"
+            >
+              Get started <ArrowUpRight />
             </a>
           </div>
         </section>
@@ -424,19 +527,20 @@ export default function Landing({
           <Logo />
         </a>
         <a href="#buyer" data-route="buyer">
-          Try the buyer demo
+          Try demo
         </a>
+        {!offline && (
+          <a href={(hosted ? '/sandbox' : '') + '#activity'}>My activity</a>
+        )}
         {hosted ? (
-          <a href="/mainnet">Mainnet · Closed</a>
+          <>
+            <a href="/start">Choose mode</a>
+            <a href="/mainnet">Mainnet</a>
+            <a href="/sandbox">Sandbox</a>
+          </>
         ) : (
           <button onClick={records}>Testnet examples</button>
         )}
-        <a
-          data-route="footer"
-          href={offline ? '#create' : (hosted ? '/sandbox' : '') + '#history'}
-        >
-          {offline ? 'Seller demo' : 'Seller orders'} <ArrowUpRight />
-        </a>
       </footer>
       {receipt && (
         <Dialog title="Sandbox" close={() => inspect(false)}>

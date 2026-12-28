@@ -113,13 +113,13 @@ body .logo svg {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
   align-items: center;
-  padding: clamp(50px, 6vw, 100px) 0;
-  gap: 2%;
+  padding: clamp(72px, 8.5vw, 132px) 0;
+  gap: 5%;
 }
 .paperHome h1,
 .paperHome h2 {
   font: 400 clamp(40px, 4.3vw, 68px)/1.06 var(--book);
-  letter-spacing: -0.026em;
+  letter-spacing: -0.012em;
 }
 .paperHome h1 {
   font-size: clamp(65px, 7.8vw, 122px);
@@ -134,20 +134,39 @@ body .logo svg {
 .heroActions {
   justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 12px 24px;
+  gap: 14px 16px;
+}
+.paperHome .outline {
+  border: 1.5px solid var(--pine);
+  border-radius: 10px;
+  padding: 13px 22px;
+  background: transparent;
+  color: var(--pine);
+}
+.paperHome .outline:hover {
+  background: var(--sage);
+  color: var(--pine);
 }
 .heroActions button svg {
-  border: 1.5px solid;
-  border-radius: 100%;
-  padding: 5px;
-  width: 27px;
-  height: 27px;
+  width: 18px;
+  height: 18px;
 }
-.lead small {
-  display: block;
-  margin-top: 18px;
+.lead .networkNote {
+  margin: 22px 0 0;
   color: var(--faint);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 34em;
+}
+.lead .networkNote b {
+  color: var(--pine);
+}
+.lead .networkNote a {
+  display: inline;
+  min-height: 0;
+  color: var(--pine);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .papers {
   position: relative;
@@ -264,7 +283,7 @@ body .logo svg {
 #steps,
 .outro {
   background: var(--sage);
-  padding: 4vw 0;
+  padding: clamp(76px, 8.5vw, 128px) 0;
 }
 .thirds {
   display: grid;
@@ -297,23 +316,32 @@ body .logo svg {
 }
 .ideas,
 .answers {
-  padding-block: 6vw;
+  padding-block: clamp(84px, 9.5vw, 140px);
 }
 .ideas .thirds {
-  gap: 2vw;
-  margin-top: 32px;
+  gap: clamp(20px, 2.4vw, 34px);
+  margin-top: 42px;
 }
 .ideas button {
   flex-wrap: wrap;
   justify-content: space-between;
   font-size: 1.25em;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), color 0.25s ease;
+}
+.ideas button:hover {
+  transform: translateY(-5px);
 }
 .photo {
   width: 100%;
   aspect-ratio: 1.42;
   background: url('./bookings.webp') 0 72%/300% auto;
-  border-radius: 13px;
-  margin-bottom: 7px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+.ideas button:hover .photo {
+  transform: scale(1.02);
+  box-shadow: 0 18px 34px -14px rgba(7, 62, 52, 0.25);
 }
 button:nth-child(2) .photo {
   background-position: 50% 58%;
@@ -322,9 +350,14 @@ button:nth-child(3) .photo {
   background-position: 100% 68%;
 }
 .calc {
-  background: var(--pine);
+  background: var(--bg);
   color: var(--bg);
-  padding: 5vw 0;
+  padding: clamp(24px, 3.5vw, 56px) 0;
+}
+.calc .frame {
+  background: var(--pine);
+  border-radius: 28px;
+  padding: clamp(44px, 5.5vw, 76px) clamp(28px, 5vw, 64px);
 }
 .knobs {
   margin-top: 23px;
@@ -949,4 +982,259 @@ body .welcome .walletLinks .text {
 }
 body .room .receiptNext .personalTotal {
   overflow-wrap: anywhere;
+}
+.welcomeCard {
+  max-width: 540px;
+  margin: clamp(24px, 5vh, 56px) auto;
+  display: grid;
+  gap: 24px;
+}
+.welcomeHead {
+  display: grid;
+  gap: 10px;
+}
+.welcomeBadge {
+  display: inline-block;
+  width: fit-content;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--sage);
+  color: var(--pine);
+}
+.welcomeHead h1 {
+  margin: 0;
+  font: normal clamp(34px, 4vw, 48px) / 1.08 var(--book);
+  letter-spacing: -0.01em;
+}
+.welcomeHead p {
+  margin: 0;
+  color: var(--faint);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.welcomeBox {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: clamp(20px, 3vw, 28px);
+  display: grid;
+  gap: 18px;
+}
+.welcomeMethod {
+  display: grid;
+  gap: 12px;
+}
+.welcomeMethod p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+.retainedAddr {
+  background: #f6f8f4;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+}
+.retainedAddr small {
+  font-weight: 650;
+  color: var(--faint);
+}
+.retainedAddr code {
+  word-break: break-all;
+  font-size: 12.5px;
+  color: var(--pine);
+}
+.welcomeFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding-top: 4px;
+}
+.paperHome .stellarPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--sage);
+  border: 1px solid var(--border);
+  color: var(--pine);
+  font-size: 13px;
+  font-weight: 650;
+  margin-bottom: 22px;
+}
+.paperHome .stellarBand {
+  background: var(--pine);
+  color: #f4f7f1;
+  padding: clamp(88px, 10vw, 148px) 0;
+}
+.paperHome .stellarSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.25fr);
+  gap: clamp(36px, 5vw, 72px);
+  align-items: start;
+}
+.paperHome .stellarHead {
+  position: sticky;
+  top: 48px;
+  margin-bottom: 0;
+}
+.paperHome .stellarEyebrow {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lime);
+  margin-bottom: 16px;
+}
+.paperHome .stellarHead h2 {
+  color: #ffffff;
+  margin-bottom: 20px;
+}
+.paperHome .stellarHead p {
+  color: #cfe0d6;
+  font-size: clamp(16px, 1.35vw, 19px);
+  line-height: 1.6;
+}
+.paperHome .stellarGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.paperHome .stellarGrid article {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(205, 248, 112, 0.22);
+  border-radius: 20px;
+  padding: 30px;
+  transition:
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.3s ease,
+    background 0.3s ease;
+}
+.paperHome .stellarGrid article:nth-child(even) {
+  transform: translateY(28px);
+}
+.paperHome .stellarGrid article:hover {
+  transform: translateY(-4px);
+  border-color: rgba(205, 248, 112, 0.55);
+  background: rgba(255, 255, 255, 0.09);
+}
+.paperHome .stellarGrid article:nth-child(even):hover {
+  transform: translateY(22px);
+}
+.paperHome .stellarGrid article svg {
+  width: 26px;
+  height: 26px;
+  color: var(--lime);
+  margin-bottom: 16px;
+}
+.paperHome .stellarGrid article h3 {
+  margin: 0 0 12px;
+  font: 650 19px/1.25 Manrope, sans-serif;
+  color: #ffffff;
+}
+.paperHome .stellarGrid article p {
+  color: #d6e4dc;
+  font-size: 15px;
+  line-height: 1.6;
+}
+/* Subtle editorial motion for receipt stack and section reveals */
+@keyframes slipFloat {
+  0%,
+  100% {
+    transform: rotate(6deg) translateY(0);
+  }
+  50% {
+    transform: rotate(5deg) translateY(-7px);
+  }
+}
+@keyframes foilLeft {
+  0%,
+  100% {
+    transform: rotate(-17deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-19deg) translateY(-4px);
+  }
+}
+@keyframes foilRight {
+  0%,
+  100% {
+    transform: rotate(18deg) translateY(0);
+  }
+  50% {
+    transform: rotate(20deg) translateY(-5px);
+  }
+}
+.paperHome .papers .slip {
+  animation: slipFloat 7s ease-in-out infinite;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.paperHome .papers .foil {
+  animation: foilLeft 8.5s ease-in-out infinite;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.paperHome .papers .foil + div.foil {
+  animation: foilRight 7.8s ease-in-out infinite;
+}
+.paperHome .papers:hover .slip {
+  animation-play-state: paused;
+  transform: rotate(3deg) translateY(-8px) scale(1.015);
+}
+.paperHome .papers:hover .foil {
+  animation-play-state: paused;
+  transform: rotate(-21deg) translateX(-8px);
+}
+.paperHome .papers:hover .foil + div.foil {
+  animation-play-state: paused;
+  transform: rotate(22deg) translateX(8px);
+}
+.paperHome main > section {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.paperHome main > section.inView {
+  opacity: 1;
+  transform: none;
+}
+@media (max-width: 980px) {
+  .paperHome .stellarSplit {
+    grid-template-columns: 1fr;
+  }
+  .paperHome .stellarHead {
+    position: static;
+  }
+}
+@media (max-width: 760px) {
+  .paperHome .stellarGrid {
+    grid-template-columns: 1fr;
+  }
+  .paperHome .stellarGrid article:nth-child(even),
+  .paperHome .stellarGrid article:nth-child(even):hover {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paperHome main > section,
+  .paperHome .papers .slip,
+  .paperHome .papers .foil,
+  .paperHome .papers .foil + div.foil,
+  .paperHome .stellarGrid article,
+  .paperHome .ideas button,
+  .paperHome .photo {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

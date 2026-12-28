@@ -1,27 +1,23 @@
-import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
-// Single-operation, Testnet-only helper. Never accept a payment envelope.
+import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
+import { getNetwork, runWithNetwork } from '../../../service/network.mjs'
+// Single-operation wallet setup helper. Never accept a payment envelope.
+// Friendbot funding is strictly disabled on Stellar Mainnet.
 import {
   Asset,
   Account,
   Operation,
   TransactionBuilder,
-  Networks,
   Keypair,
   StrKey,
   Transaction,
 } from '@stellar/stellar-sdk/base'
 import { checkSignerAccount } from '../../../prototype/signatures.mjs'
 export const runtime = 'nodejs'
-const origin = 'https://horizon-testnet.stellar.org'
-const token = new Asset(
-  'USDC',
-  'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-)
 const now = () => Math.floor(Date.now() / 1000)
 const reply = (body: object, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 const fail = (error: string, status = 422) => reply({ error }, status)
-async function account(address: string) {
+async function account(origin: string, address: string) {
   const res = await fetch(origin + '/accounts/' + address, {
     redirect: 'manual',
     cache: 'no-store',
@@ -36,7 +32,11 @@ async function account(address: string) {
 let minute = 0,
   used = 0
 export async function POST(req: Request) {
-  if (!canUseTestnet()) return unavailable()
+  if (!canUsePayments()) return unavailable()
+  return runWithNetwork(req, async () => {
+  const network = getNetwork()
+  const origin = network.horizonUrl
+  const token = new Asset('USDC', network.usdcIssuer)
   const host = req.headers.get('host'),
     src = req.headers.get('origin')
   if (
@@ -84,11 +84,13 @@ export async function POST(req: Request) {
   const { address, action, signed } = data
   let info
   try {
-    info = await account(address)
+    info = await account(origin, address)
   } catch {
-    return fail('Unable to read Testnet. Try again shortly.', 503)
+    return fail('Unable to read ' + network.label + '. Try again shortly.', 503)
   }
   if (action === 'fund') {
+    if (!network.allowFriendbot)
+      return fail('Testnet faucet is disabled on Stellar Mainnet.', 404)
     if (info) return reply({ ok: true })
     try {
       const res = await fetch(
@@ -99,14 +101,19 @@ export async function POST(req: Request) {
           signal: AbortSignal.timeout(30000),
         },
       )
-      if (res.ok && (await account(address))) return reply({ ok: true })
+      if (res.ok && (await account(origin, address))) return reply({ ok: true })
     } catch {}
     return fail(
       'Funding not confirmed. Recheck funds before trying again. If needed, use Stellar Lab under wallet setup.',
       503,
     )
   }
-  if (!info) return fail('Activate this wallet with free test XLM first.')
+  if (!info)
+    return fail(
+      network.allowFriendbot
+        ? 'Activate this wallet with free test XLM first.'
+        : 'Activate this Mainnet wallet with at least 1.5 XLM before enabling USDC.',
+    )
   try {
     checkSignerAccount(address, info)
   } catch {
@@ -127,7 +134,7 @@ export async function POST(req: Request) {
   let hash
   try {
     if (typeof signed !== 'string') throw Error()
-    const tx = TransactionBuilder.fromXDR(signed, Networks.TESTNET)
+    const tx = TransactionBuilder.fromXDR(signed, network.passphrase)
     if (!(tx instanceof Transaction)) throw Error()
     const expiry = Number(tx.timeBounds?.maxTime)
     if (
@@ -139,7 +146,7 @@ export async function POST(req: Request) {
     const expected = new TransactionBuilder(
       new Account(address, info.sequence),
       {
-        networkPassphrase: Networks.TESTNET,
+        networkPassphrase: network.passphrase,
         fee: '100',
         timebounds: { minTime: 0, maxTime: expiry },
       },
@@ -185,4 +192,5 @@ export async function POST(req: Request) {
     'Confirmation is delayed. Recheck funds before approving again.',
     503,
   )
+  })
 }

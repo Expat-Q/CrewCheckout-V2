@@ -1,4 +1,4 @@
-import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
+import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
 import { timingSafeEqual } from 'node:crypto'
 import { environment, recover } from '../../../postgres/runtime.mjs'
 
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 
 export async function GET(request: Request) {
-  if (!canUseTestnet()) return unavailable()
+  if (!canUsePayments()) return unavailable()
   const headers = { 'Cache-Control': 'no-store' }
   const secret = process.env.CRON_SECRET
   const token = Buffer.from(request.headers.get('authorization') ?? '')

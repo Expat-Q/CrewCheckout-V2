@@ -61,6 +61,17 @@ export async function checkKey(env) {
 export async function readOrders(db, intent) {
   const { id, merchant, reference, action } = intent
   if (['logout', 'challenge'].includes(action)) return []
+  if (action === 'activity') {
+    if (typeof intent.payer !== 'string' || !/^G[A-Z2-7]{55}$/.test(intent.payer))
+      return []
+    return (
+      await sql(
+        db,
+        'SELECT version,payload FROM crew_order WHERE payload LIKE ? ORDER BY rowid DESC LIMIT 100',
+        '%"' + intent.payer + '"%',
+      ).all()
+    ).results.reverse()
+  }
   if (['history', 'recover', 'issue'].includes(action)) {
     if (typeof merchant !== 'string') return []
     if (action === 'history')

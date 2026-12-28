@@ -5,6 +5,7 @@ local/
 *.sqlite*
 *.tmp
 .next/
+.next-mainnet/
 
 *.tsbuildinfo
 CrewCheckout-Preview.html

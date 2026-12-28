@@ -151,6 +151,23 @@ export default function Seller({
     offline || seed ? undefined : restore(),
   )
   const [data, set] = useState(() => initial(offline, auto, seed))
+  // Auto-fill returning merchant's saved business name & default terms per wallet.
+  useEffect(() => {
+    if (offline || seed || !addr) return
+    try {
+      const savedProfile = JSON.parse(
+        localStorage.getItem('crew-merchant-profile-v1:' + addr) || 'null',
+      )
+      if (!savedProfile || typeof savedProfile !== 'object') return
+      set((prev) => ({
+        ...prev,
+        seller: prev.seller || savedProfile.seller || '',
+        delivery: prev.delivery || savedProfile.delivery || '',
+        support: prev.support || savedProfile.support || '',
+        policy: prev.policy || savedProfile.policy || '',
+      }))
+    } catch {}
+  }, [addr, offline, seed])
   // The same reference survives retries and restoring an unfinished draft.
   const reference = data.reference.trim() || auto
   useEffect(() => {
@@ -349,6 +366,17 @@ export default function Seller({
         review,
       )
       discard()
+      try {
+        localStorage.setItem(
+          'crew-merchant-profile-v1:' + review,
+          JSON.stringify({
+            seller: seller.trim(),
+            delivery: delivery.trim(),
+            support: support.trim(),
+            policy: policy.trim(),
+          }),
+        )
+      } catch {}
       if (saveTerms)
         try {
           sessionStorage.setItem(

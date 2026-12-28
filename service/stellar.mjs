@@ -1,22 +1,49 @@
-// Node-only classic payments on the public Stellar TESTNET. No configurable network or secrets.
+// Node-only classic payments on Stellar (Testnet Sandbox or Mainnet via service/network.mjs).
 import {
   Account,
   Asset,
-  Networks,
   Operation,
   StrKey,
   TransactionBuilder,
   xdr,
 } from '@stellar/stellar-sdk'
 import { review, units, checkSignerAccount } from '../prototype/signatures.mjs'
+import { getNetwork } from './network.mjs'
 
-const endpoint = 'https://horizon-testnet.stellar.org'
-const asset = new Asset(
-  'USDC',
-  'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-)
-const networkPassphrase = Networks.TESTNET
-const fee = '100' // stroops per operation
+function activeConfig() {
+  const cfg = getNetwork()
+  return {
+    ...cfg,
+    asset: new Asset('USDC', cfg.usdcIssuer),
+    eurc: new Asset('EURC', cfg.eurcIssuer),
+  }
+}
+function isValidTokenCode(code) {
+  return typeof code === 'string' && /^[A-Za-z0-9]{1,12}$/.test(code)
+}
+function sendAssetFor(s, cfg) {
+  if (s.asset === 'USDC') return cfg.asset
+  if (s.asset === 'XLM') return Asset.native()
+  if (s.asset === 'EURC' && !s.assetIssuer) return cfg.eurc
+  check(
+    isValidTokenCode(s.asset) &&
+      typeof s.assetIssuer === 'string' &&
+      StrKey.isValidEd25519PublicKey(s.assetIssuer),
+    'Choose a valid Stellar asset.',
+  )
+  return new Asset(s.asset, s.assetIssuer)
+}
+function hopToAsset(hop) {
+  if (!hop || hop.asset_type === 'native') return Asset.native()
+  return new Asset(hop.asset_code, hop.asset_issuer)
+}
+function parsePath(hops) {
+  if (!Array.isArray(hops) || hops.length === 0) return []
+  check(hops.length <= 5, 'Route has too many hops.')
+  return hops.map(hopToAsset)
+}
+const defaultFee = '100' // stroops per operation (base fallback)
+const maxDynamicFee = 10000n // 0.001 XLM safety ceiling per operation
 const now = () => Math.floor(Date.now() / 1000)
 const digest = (tx) => Buffer.from(tx.hash()).toString('hex')
 const amount = (n) =>
@@ -35,9 +62,10 @@ function check(
 }
 
 async function horizon(path, { body, missing, snapshotLedger } = {}) {
+  const { horizonUrl, label } = activeConfig()
   let response
   try {
-    response = await fetch(endpoint + path, {
+    response = await fetch(horizonUrl + path, {
       method: body ? 'POST' : 'GET',
       body,
       cache: 'no-store',
@@ -51,7 +79,7 @@ async function horizon(path, { body, missing, snapshotLedger } = {}) {
     response?.ok,
     body
       ? 'Checking the ledger for your payment. Do not pay again.'
-      : 'Stellar testnet is unavailable. Please try again.',
+      : label + ' is unavailable. Please try again.',
     true,
   )
   try {
@@ -59,49 +87,87 @@ async function horizon(path, { body, missing, snapshotLedger } = {}) {
       snapshotLedger.value = Number(response.headers.get('latest-ledger'))
     return await response.json()
   } catch {
-    check(false, 'Unable to read Stellar testnet data. Try again.', true)
+    check(false, 'Unable to read ' + label + ' data. Try again.', true)
   }
 }
 
-export async function quote(value) {
+export async function recommendedFee() {
+  const { isMainnet } = activeConfig()
+  if (!isMainnet) return defaultFee
+  try {
+    const stats = await horizon('/fee_stats', { missing: true })
+    const p95 = BigInt(stats?.fee_charged?.p95 || defaultFee)
+    const bounded =
+      p95 < 100n ? 100n : p95 > maxDynamicFee ? maxDynamicFee : p95
+    return String(bounded)
+  } catch {
+    return defaultFee
+  }
+}
+
+export async function quoteRoute(value, sourceCode = 'XLM', sourceIssuer) {
+  const cfg = activeConfig()
+  const { asset } = cfg
   const dest = units(value)
+  const isNative = sourceCode === 'XLM'
+  const srcAsset = isNative
+    ? Asset.native()
+    : sendAssetFor({ asset: sourceCode, assetIssuer: sourceIssuer }, cfg)
   const query = new URLSearchParams({
-    source_assets: 'native',
+    source_assets: isNative ? 'native' : srcAsset.code + ':' + srcAsset.issuer,
     destination_asset_type: 'credit_alphanum4',
     destination_asset_code: asset.code,
     destination_asset_issuer: asset.issuer,
     destination_amount: amount(dest),
   })
   const paths = await horizon('/paths/strict-receive?' + query)
-  const direct = paths._embedded.records.find(
+  const matching = (paths._embedded?.records || []).filter(
     (p) =>
-      p.source_asset_type === 'native' &&
+      (isNative
+        ? p.source_asset_type === 'native' && p.path.length === 0
+        : p.source_asset_code === srcAsset.code &&
+          p.source_asset_issuer === srcAsset.issuer &&
+          p.path.length <= 5) &&
       p.destination_asset_code === asset.code &&
       p.destination_asset_issuer === asset.issuer &&
-      p.path.length === 0 &&
       units(p.destination_amount) === dest,
   )
-  check(
-    direct,
-    'No direct XLM route for this share. Choose USDC or try again later.',
+  matching.sort((a, b) =>
+    units(a.source_amount) < units(b.source_amount) ? -1 : 1,
   )
-  return amount(units(direct.source_amount))
+  const best = matching[0]
+  check(
+    best,
+    'No ' +
+      (isNative ? 'direct XLM' : sourceCode) +
+      ' route for this share. Choose USDC or try again later.',
+  )
+  return { amount: amount(units(best.source_amount)), path: best.path || [] }
+}
+
+export async function quote(value, sourceCode = 'XLM', sourceIssuer) {
+  return (await quoteRoute(value, sourceCode, sourceIssuer)).amount
 }
 
 async function account(address) {
+  const { asset, eurc, label } = activeConfig()
   check(
     typeof address === 'string' &&
       StrKey.isValidEd25519PublicKey(address) &&
-      address !== asset.issuer,
-    'Use a valid Stellar testnet G address.',
+      address !== asset.issuer &&
+      address !== eurc.issuer,
+    'Use a valid ' + label + ' G address.',
   )
   const a = await horizon('/accounts/' + address, { missing: true })
   check(
     a?.account_id === address,
-    'Account not found. Fund your wallet on Stellar testnet first.',
+    'Account not found. Fund your wallet on ' + label + ' first.',
   )
   const credit = a.balances.find(
     (b) => b.asset_code === asset.code && b.asset_issuer === asset.issuer,
+  )
+  const eurcCredit = a.balances.find(
+    (b) => b.asset_code === eurc.code && b.asset_issuer === eurc.issuer,
   )
   const native = a.balances.find((b) => b.asset_type === 'native')
   // Avoid accounts that may supply their own liquidity to another buyer's operation.
@@ -109,7 +175,7 @@ async function account(address) {
     !credit || balance(credit.selling_liabilities) === 0n,
     'Use a wallet without open USDC sell offers.',
   )
-  return { a, credit, native }
+  return { a, credit, eurcCredit, native }
 }
 
 function signer(address, a) {
@@ -162,9 +228,10 @@ function validate(view) {
     shares.reduce((sum, s) => sum + units(s.amount), 0n) === units(total),
     'Shares must equal the total.',
   )
+  const cfg = activeConfig()
   for (const s of shares) {
-    check(s.asset === 'USDC' || s.asset === 'XLM', 'Choose XLM or USDC.')
-    if (s.asset === 'XLM') units(s.cap)
+    sendAssetFor(s, cfg)
+    if (s.asset !== 'USDC') units(s.cap)
   }
 }
 
@@ -179,51 +246,70 @@ async function forPayer(index, verify) {
   }
 }
 async function routes(shares) {
-  const routed = shares
-    .map((s, index) => ({ s, index }))
-    .filter(({ s }) => s.asset === 'XLM')
-  let cumulative = 0n
-  const costs = await Promise.all(
-    routed.map(({ s, index }) => {
-      const total = amount((cumulative += units(s.amount)))
-      return forPayer(index, () => quote(total))
-    }),
-  )
-  let previous = 0n
-  for (const [i, cost] of costs.entries()) {
-    const current = units(cost)
-    await forPayer(routed[i].index, () =>
-      check(
-        current > previous && current - previous <= units(routed[i].s.cap),
-        'The group conversion exceeds an XLM limit. A new quote and approval are needed.',
-      ),
+  const cfg = activeConfig()
+  const groups = new Map()
+  shares.forEach((s, index) => {
+    if (s.asset === 'USDC') return
+    const key =
+      s.asset === 'XLM'
+        ? 'XLM'
+        : sendAssetFor(s, cfg).toString()
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push({ s, index })
+  })
+  for (const [, routed] of groups) {
+    let cumulative = 0n
+    const costs = await Promise.all(
+      routed.map(({ s, index }) => {
+        const total = amount((cumulative += units(s.amount)))
+        return forPayer(index, () => quote(total, s.asset, s.assetIssuer))
+      }),
     )
-    previous = current
+    let previous = 0n
+    for (const [i, cost] of costs.entries()) {
+      const current = units(cost)
+      await forPayer(routed[i].index, () =>
+        check(
+          current > previous && current - previous <= units(routed[i].s.cap),
+          'The group conversion exceeds a ' +
+            routed[i].s.asset +
+            ' limit. A new quote and approval are needed.',
+        ),
+      )
+      previous = current
+    }
   }
 }
-async function latestLedger() {
+async function latestLedger(opFee = defaultFee) {
   const result = await horizon('/ledgers?limit=1&order=desc')
   const ledger = result?._embedded?.records?.[0]
   check(
     ledger && BigInt(ledger.base_reserve_in_stroops) > 0n,
-    'Could not read the testnet reserve. Try again.',
+    'Could not read the network reserve. Try again.',
     true,
   )
   check(
-    BigInt(ledger.base_fee_in_stroops) <= BigInt(fee),
+    BigInt(ledger.base_fee_in_stroops) <= BigInt(opFee),
     'Network fee increased. Wait for the fee to fall.',
     true,
   )
   return ledger
 }
-function funds(s, index, count, { a, native, credit }, ledger) {
+function funds(
+  s,
+  index,
+  count,
+  { a, native, credit, eurcCredit },
+  ledger,
+  opFee = defaultFee,
+) {
   signer(s.address, a)
   const reserve =
     BigInt(ledger.base_reserve_in_stroops) *
     BigInt(2 + a.subentry_count + a.num_sponsoring - a.num_sponsored)
   const needed =
     (s.asset === 'XLM' ? units(s.cap) : 0n) +
-    (index === 0 ? BigInt(fee) * BigInt(count) : 0n)
+    (index === 0 ? BigInt(opFee) * BigInt(count) : 0n)
   check(
     native &&
       balance(native.balance) - balance(native.selling_liabilities) - reserve >=
@@ -240,6 +326,28 @@ function funds(s, index, count, { a, native, credit }, ledger) {
       'This wallet needs more testnet USDC or a different payment asset.',
     )
   }
+  if (s.asset !== 'USDC' && s.asset !== 'XLM') {
+    const cfg = activeConfig()
+    const sendAsset = sendAssetFor(s, cfg)
+    const tokenBalance = a.balances.find(
+      (b) =>
+        b.asset_code === sendAsset.code && b.asset_issuer === sendAsset.issuer,
+    )
+    check(
+      tokenBalance?.is_authorized === true,
+      'Enable the authorized ' +
+        sendAsset.code +
+        ' trustline in your wallet or choose USDC/XLM.',
+    )
+    check(
+      balance(tokenBalance.balance) -
+        balance(tokenBalance.selling_liabilities) >=
+        units(s.cap),
+      'This wallet needs more ' +
+        sendAsset.code +
+        ' to cover your spending limit.',
+    )
+  }
 }
 
 // A join checks only this wallet. Unknown group allocations never delay it.
@@ -247,11 +355,10 @@ function funds(s, index, count, { a, native, credit }, ledger) {
 // conditions again at transaction construction and before submission.
 export async function payerCheck(view, index) {
   return forPayer(index, async () => {
+    const cfg = activeConfig()
     const s = view.shares[index]
-    check(
-      s && (s.asset === 'USDC' || s.asset === 'XLM'),
-      'Choose test USDC or XLM.',
-    )
+    check(s && s.asset, 'Choose a payment asset.')
+    sendAssetFor(s, cfg)
     check(
       s.address !== view.merchant &&
         !view.shares.some(
@@ -261,24 +368,43 @@ export async function payerCheck(view, index) {
         ),
       'Choose a different wallet for each person.',
     )
-    const [ledger, data, estimate] = await Promise.all([
-      latestLedger(),
+    const [ledger, data, estimate, opFee] = await Promise.all([
+      latestLedger().catch(() => null),
       account(s.address),
-      s.asset === 'XLM' ? quote(s.amount) : null,
+      s.asset !== 'USDC' ? quote(s.amount, s.asset, s.assetIssuer) : null,
+      recommendedFee(),
     ])
-    funds(s, index, view.shares.length, data, ledger)
+    const verifiedLedger = ledger ?? (await latestLedger(opFee))
+    if (BigInt(verifiedLedger.base_fee_in_stroops) > BigInt(opFee))
+      await latestLedger(opFee)
+    funds(s, index, view.shares.length, data, verifiedLedger, opFee)
     if (estimate !== null)
       check(
         units(estimate) <= units(s.cap),
-        'The quote exceeds your XLM limit. Refresh it or choose USDC.',
+        'The quote exceeds your ' +
+          s.asset +
+          ' limit. Refresh it or choose USDC.',
       )
   })
 }
 
-async function snapshot(view) {
+function opFeeFor(view) {
+  if (
+    typeof view?.fee === 'string' &&
+    /^\d+$/.test(view.fee) &&
+    Array.isArray(view?.shares) &&
+    view.shares.length > 0
+  ) {
+    const perOp = BigInt(view.fee) / BigInt(view.shares.length)
+    if (perOp >= 100n) return String(perOp)
+  }
+  return defaultFee
+}
+
+async function snapshot(view, opFee = defaultFee) {
   validate(view)
   const [ledger, accounts] = await Promise.all([
-    latestLedger(),
+    latestLedger(opFee),
     Promise.all(
       view.shares.map((s, i) => forPayer(i, () => account(s.address))),
     ),
@@ -287,33 +413,36 @@ async function snapshot(view) {
   ])
   for (const [i, data] of accounts.entries()) {
     await forPayer(i, () =>
-      funds(view.shares[i], i, view.shares.length, data, ledger),
+      funds(view.shares[i], i, view.shares.length, data, ledger, opFee),
     )
   }
   return accounts[0].a.sequence
 }
 
-function construct(view, sequence, maxTime) {
+function construct(view, sequence, maxTime, opFee = defaultFee) {
+  const cfg = activeConfig()
+  const { asset, passphrase: networkPassphrase } = cfg
   const b = new TransactionBuilder(
     new Account(view.shares[0].address, sequence),
     {
       networkPassphrase,
-      fee,
+      fee: opFee,
       timebounds: { minTime: 0, maxTime },
     },
   )
   for (const s of view.shares) {
     const parties = { source: s.address, destination: view.merchant }
+    const sendAsset = sendAssetFor(s, cfg)
     b.addOperation(
       s.asset === 'USDC'
         ? Operation.payment({ ...parties, asset, amount: s.amount })
         : Operation.pathPaymentStrictReceive({
             ...parties,
-            sendAsset: Asset.native(),
+            sendAsset,
             sendMax: s.cap,
             destAsset: asset,
             destAmount: s.amount,
-            path: [],
+            path: s.asset === 'XLM' ? [] : parsePath(s.path),
           }),
     )
   }
@@ -321,13 +450,17 @@ function construct(view, sequence, maxTime) {
 }
 
 export async function build(view) {
-  const sequence = await snapshot(view)
+  const cfg = activeConfig()
+  const { asset, passphrase: networkPassphrase } = cfg
+  const opFee = await recommendedFee()
+  const sequence = await snapshot(view, opFee)
   const maxTime = Math.min(view.expires, now() + 300)
   check(
     Number.isSafeInteger(maxTime) && maxTime > now() + 10,
     'Checkout window has closed.',
   )
-  const unsigned = construct(view, sequence, maxTime).toXDR()
+  const totalFee = String(BigInt(opFee) * BigInt(view.shares.length))
+  const unsigned = construct(view, sequence, maxTime, opFee).toXDR()
   const hash = review(unsigned, {
     network: networkPassphrase,
     merchant: view.merchant,
@@ -335,24 +468,30 @@ export async function build(view) {
     asset: asset.toString(),
     maxTime: String(maxTime),
     sequence: String(BigInt(sequence) + 1n),
-    fee: String(BigInt(fee) * BigInt(view.shares.length)),
+    fee: totalFee,
     shares: view.shares.map((s) => ({
       address: s.address,
       amount: s.amount,
-      sendAsset: s.asset === 'USDC' ? asset.toString() : 'native',
+      sendAsset:
+        s.asset === 'USDC'
+          ? asset.toString()
+          : s.asset === 'XLM'
+            ? 'native'
+            : sendAssetFor(s, cfg).toString(),
       sendMax: s.asset === 'USDC' ? s.amount : s.cap,
     })),
   })
-  return { unsigned, hash, maxTime }
+  return { unsigned, hash, maxTime, fee: totalFee }
 }
 
 export async function preflight(view) {
-  const sequence = await snapshot(view)
+  const opFee = opFeeFor(view)
+  const sequence = await snapshot(view, opFee)
   check(
     view.maxTime <= view.expires && view.maxTime > now() + 5,
     'Signing window has closed.',
   )
-  const expected = construct(view, sequence, view.maxTime)
+  const expected = construct(view, sequence, view.maxTime, opFee)
   check(
     expected.toXDR() === view.unsigned && digest(expected) === view.hash,
     'The frozen transaction or source wallet sequence changed. Do not sign again.',
@@ -371,6 +510,7 @@ export async function submit(combinedXdr) {
 // ledger and a consistent source snapshot whose sequence is still the one
 // BEFORE this specific transaction. A changed sequence requires further review.
 async function confirmUnused(view) {
+  const { passphrase: networkPassphrase } = activeConfig()
   if (
     !Number.isSafeInteger(view.maxTime) ||
     view.maxTime <= 0 ||
@@ -383,7 +523,8 @@ async function confirmUnused(view) {
   const before = String(BigInt(tx.sequence) - 1n)
   if (
     digest(tx) !== view.hash ||
-    construct(view, before, view.maxTime).toXDR() !== view.unsigned
+    construct(view, before, view.maxTime, opFeeFor(view)).toXDR() !==
+      view.unsigned
   )
     return null
   const ledger = (await horizon('/ledgers?limit=1&order=desc'))._embedded
@@ -416,6 +557,7 @@ async function confirmUnused(view) {
   }
 }
 export async function reconcile(view) {
+  const { asset, eurc, passphrase: networkPassphrase } = activeConfig()
   check(/^[0-9a-f]{64}$/.test(view.hash))
   const receipt = await horizon('/transactions/' + view.hash, { missing: true })
   if (!receipt) return confirmUnused(view)
@@ -439,6 +581,7 @@ export async function reconcile(view) {
     view,
     String(BigInt(tx.sequence) - 1n),
     view.maxTime,
+    opFeeFor(view),
   )
   check(digest(expected) === view.hash && expected.toXDR() === view.unsigned)
   const result = xdr.TransactionResult.fromXDR(
@@ -487,15 +630,19 @@ export async function reconcile(view) {
     if (s.asset === 'USDC')
       check(op.type === 'payment' && payment.payment === 'success')
     else {
+      const cfg = activeConfig()
+      const sendAsset = sendAssetFor(s, cfg)
+      const isNative = sendAsset.isNative()
       check(
         op.type === 'path_payment_strict_receive' &&
-          op.source_asset_type === 'native' &&
-          op.path.length === 0 &&
+          (isNative
+            ? op.source_asset_type === 'native' && op.path.length === 0
+            : op.source_asset_code === sendAsset.code &&
+              op.source_asset_issuer === sendAsset.issuer &&
+              op.path.length <= 5) &&
           units(op.source_max) === units(s.cap) &&
           units(op.source_amount) <= units(s.cap),
       )
-      // Check the execution result as well as Horizon's payment index. For an
-      // empty path all claims exchange exactly the same XLM/USDC pair.
       const { last, offers } = payment.path_payment_strict_receive.success
       check(
         last.destination === view.merchant &&
@@ -503,28 +650,37 @@ export async function reconcile(view) {
           last.asset.credit_alphanum4?.issuer === asset.issuer &&
           BigInt(last.amount) === units(s.amount),
       )
-      let spent = 0n,
-        delivered = 0n
-      for (const claim of offers) {
-        const fill = claim.liquidity_pool ?? claim.order_book
+      if (isNative) {
+        let spent = 0n,
+          delivered = 0n
+        for (const claim of offers) {
+          const fill = claim.liquidity_pool ?? claim.order_book
+          check(
+            fill &&
+              !participants.has(fill.seller_id) &&
+              fill.asset_bought === 'native' &&
+              fill.asset_sold.credit_alphanum4?.asset_code === asset.code &&
+              fill.asset_sold.credit_alphanum4?.issuer === asset.issuer,
+          )
+          spent += BigInt(fill.amount_bought)
+          delivered += BigInt(fill.amount_sold)
+        }
         check(
-          fill &&
-            !participants.has(fill.seller_id) &&
-            fill.asset_bought === 'native' &&
-            fill.asset_sold.credit_alphanum4?.asset_code === asset.code &&
-            fill.asset_sold.credit_alphanum4?.issuer === asset.issuer,
+          spent === units(op.source_amount) && delivered === units(s.amount),
         )
-        spent += BigInt(fill.amount_bought)
-        delivered += BigInt(fill.amount_sold)
+      } else {
+        for (const claim of offers) {
+          const fill = claim.liquidity_pool ?? claim.order_book
+          check(fill && !participants.has(fill.seller_id))
+        }
       }
-      check(spent === units(op.source_amount) && delivered === units(s.amount))
     }
   }
   return {
     ...info,
     status: 'settled',
     spent: ops.map((op, i) =>
-      view.shares[i].asset === 'XLM' ? op.source_amount : op.amount,
+      view.shares[i].asset === 'USDC' ? op.amount : op.source_amount,
     ),
   }
 }

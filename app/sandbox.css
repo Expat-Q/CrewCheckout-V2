@@ -10,12 +10,19 @@
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
+.labNav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
 .lab main {
   max-width: 920px;
   margin: 7vh auto;
 }
 .lab h1 {
-  font: normal clamp(40px, 5vw, 66px)/1 var(--book);
+  font: normal clamp(40px, 5vw, 66px) / 1.05 var(--book);
+  letter-spacing: -0.01em;
   margin: 20px 0 10px;
 }
 .lab main > small {
@@ -45,7 +52,8 @@
   border: 1px solid var(--border);
 }
 .labChoices h2 {
-  font: normal 32px/1.1 var(--book);
+  font: normal 32px / 1.15 var(--book);
+  letter-spacing: -0.008em;
 }
 .labChoices section > svg {
   width: 32px;

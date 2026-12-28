@@ -5,6 +5,7 @@ import {
   ShoppingBag,
   FilePlus2,
   FlaskConical,
+  ReceiptText,
   Wallet,
   ArrowRight,
   RefreshCw,
@@ -16,7 +17,7 @@ import {
   Archive,
   ArchiveRestore,
 } from 'lucide-react'
-import { Logo, Dialog, Records } from './ui'
+import { Logo, Dialog, Records, CopyButton } from './ui'
 import {
   wallet,
   call,
@@ -25,8 +26,14 @@ import {
   divide,
   decimal,
   units,
+  configureNetwork,
+  connectPasskeyWallet,
+  lockPasskeyWallet,
+  type ClientNetwork,
   type View,
 } from './core'
+import { getStoredPasskey, isPasskeyActive } from './passkey-wallet'
+import { PasskeyWalletPanel } from './passkey-panel'
 import { LeaderShare } from './invites'
 import { authorized } from './identity'
 import { WalletCheck } from './wallet-check'
@@ -87,42 +94,182 @@ function status(o: Order) {
     )[o.status] || o.status
   )
 }
-function Welcome({ addr, connect }: { addr: string; connect: Connect }) {
+function Welcome({
+  addr,
+  connect,
+  onPasskey,
+  isMainnet = false,
+}: {
+  addr: string
+  connect: Connect
+  onPasskey: (mode: 'create' | 'unlock') => Promise<void>
+  isMainnet?: boolean
+}) {
   const [issue, report] = useState('Checking')
+  const [method, setMethod] = useState<'passkey' | 'varial'>('passkey')
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
+  const [passkeyErr, setPasskeyErr] = useState('')
+  const [savedPasskey, setSavedPasskey] = useState<ReturnType<
+    typeof getStoredPasskey
+  >>(null)
+  useEffect(() => {
+    setSavedPasskey(getStoredPasskey())
+  }, [addr])
+  const retainedAddress = addr || savedPasskey?.publicKey || ''
+
+  async function runPasskey(mode: 'create' | 'unlock') {
+    setPasskeyBusy(true)
+    setPasskeyErr('')
+    try {
+      await onPasskey(mode)
+    } catch (e) {
+      setPasskeyErr((e as Error).message)
+    } finally {
+      setPasskeyBusy(false)
+    }
+  }
+
+  const ready = !!addr && !issue
+
   return (
-    <section className="welcome">
-      <div>
-        <div className="eyebrow">Merchant setup</div>
+    <section className="welcomeCard">
+      <div className="welcomeHead">
+        <span className="welcomeBadge">
+          {isMainnet ? 'Stellar Mainnet' : 'Testnet Sandbox'}
+        </span>
         <h1>
-          Your first <i>payment link.</i>
+          {addr
+            ? 'Wallet connected.'
+            : 'Connect your wallet.'}
         </h1>
         <p>
-          Connect the wallet where you want to receive USDC. Then set a price
-          and share one link with your buyer.
+          {addr
+            ? ready
+              ? 'Your receiving wallet is ready for USDC payments.'
+              : isMainnet
+                ? 'Fund this address with at least 2 XLM to activate it on Stellar Mainnet.'
+                : 'Activate your Testnet wallet below to start creating payment links.'
+            : 'Sign in with a Passkey (works on any device) or connect Varial.'}
         </p>
-        <WalletCheck
-          key={addr}
-          connect={connect}
-          asset="receive"
-          address={addr}
-          amount=""
-          report={report}
-        />
-        <a
-          className={addr && !issue ? 'primary' : 'text violet'}
-          href="#create"
-        >
-          {addr && !issue ? 'Set the order total' : 'Enter order details first'}{' '}
-          <ArrowRight />
-        </a>
       </div>
-      <div className="pocket" aria-hidden="true">
-        <div></div>
-        <div></div>
-        <span>
-          <Wallet /> CrewCheckout
-        </span>
-      </div>
+
+      {!addr ? (
+        <div className="welcomeBox">
+          <div className="options" role="tablist" aria-label="Wallet method">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === 'passkey'}
+              aria-pressed={method === 'passkey'}
+              onClick={() => setMethod('passkey')}
+            >
+              Passkey wallet
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === 'varial'}
+              aria-pressed={method === 'varial'}
+              onClick={() => setMethod('varial')}
+            >
+              Varial extension
+            </button>
+          </div>
+
+          {method === 'passkey' ? (
+            <div className="welcomeMethod">
+              {savedPasskey ? (
+                <>
+                  <div className="retainedAddr">
+                    <small>Saved Passkey wallet</small>
+                    <code>{savedPasskey.publicKey}</code>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={passkeyBusy}
+                    onClick={() => void runPasskey('unlock')}
+                  >
+                    {passkeyBusy ? 'Unlocking…' : 'Unlock with Passkey'}
+                  </button>
+                  <button
+                    type="button"
+                    className="text violet"
+                    disabled={passkeyBusy}
+                    onClick={() => void runPasskey('create')}
+                  >
+                    Create a new Passkey instead
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Creates a non-custodial Stellar wallet secured by your
+                    device. Same passkey unlocks the same wallet across devices.
+                  </p>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={passkeyBusy}
+                    onClick={() => void runPasskey('create')}
+                  >
+                    {passkeyBusy ? 'Creating…' : 'Create Passkey wallet'}
+                  </button>
+                  <button
+                    type="button"
+                    className="text violet"
+                    disabled={passkeyBusy}
+                    onClick={() => void runPasskey('unlock')}
+                  >
+                    Already have a Passkey? Sign in
+                  </button>
+                </>
+              )}
+              {passkeyErr && <div role="alert">{passkeyErr}</div>}
+            </div>
+          ) : (
+            <div className="welcomeMethod">
+              <WalletCheck
+                key="varial-disconnected"
+                connect={connect}
+                asset="receive"
+                address=""
+                amount=""
+                report={report}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="welcomeBox">
+          <div className="retainedAddr">
+            <div className="spread">
+              <small>Receiving address</small>
+              <CopyButton value={retainedAddress} label="Copy address" />
+            </div>
+            <code>{retainedAddress}</code>
+          </div>
+          <WalletCheck
+            key={addr}
+            connect={connect}
+            asset="receive"
+            address={addr}
+            amount=""
+            report={report}
+          />
+          <div className="welcomeFoot">
+            <a className={ready ? 'primary' : 'sub'} href="#overview">
+              {ready ? 'Continue to dashboard' : 'Open dashboard anyway'}{' '}
+              <ArrowRight />
+            </a>
+            {ready && (
+              <a className="text violet" href="#create">
+                Create payment link <ArrowRight />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -354,15 +501,17 @@ function History({
   }, [addr, listed])
   const term = query.trim().toLowerCase()
   const matches = orders.filter((o) => {
+    const expiredByClock =
+      ['allocating', 'open'].includes(o.status) && o.expires <= o.serverTime
     const group =
       o.uncertain || o.status === 'pending'
         ? 'Checking'
         : o.status === 'settled'
           ? 'Paid'
-          : ['allocating', 'open', 'signing'].includes(o.status)
-            ? 'Active'
-            : o.status === 'expired'
-              ? 'Expired'
+          : expiredByClock || o.status === 'expired'
+            ? 'Expired'
+            : ['allocating', 'open', 'signing'].includes(o.status)
+              ? 'Active'
               : 'Closed'
     return (
       (filter === 'Archived'
@@ -708,6 +857,259 @@ function History({
     </section>
   )
 }
+type PayerActivity = {
+  id: string
+  reference: string
+  title: string
+  seller: string
+  total: string
+  status: string
+  delivered?: boolean
+  attempt?: number
+  expires: number
+  maxTime?: number
+  confirmedAt?: number
+  ledger?: number
+  hash?: string
+  fee?: string
+  serverTime: number
+  uncertain?: boolean
+  myIndex: number
+  myName: string
+  myAmount: string
+  myAsset?: string
+  myCap?: string
+  mySpent?: string
+  mySigned: boolean
+  count: number
+  joined: number
+  signed: number
+  invite: string
+}
+function activityStatus(a: PayerActivity) {
+  if (a.uncertain || a.status === 'pending') return 'Checking payment'
+  if (a.status === 'settled')
+    return a.delivered ? 'Paid · Delivered' : 'Paid · Awaiting delivery'
+  if (a.status === 'signing')
+    return a.mySigned
+      ? 'Signed · Waiting on group (' + a.signed + '/' + a.count + ')'
+      : 'Action needed · Sign now'
+  if (a.status === 'open') {
+    if (a.expires <= a.serverTime) return 'Expired'
+    return a.joined === a.count
+      ? 'Ready · Waiting for leader to start signing'
+      : 'Joined · Waiting on group (' + a.joined + '/' + a.count + ')'
+  }
+  if (a.status === 'expired') return 'Expired'
+  if (a.status === 'cancelled') return 'Cancelled'
+  if (a.status === 'failed') return 'Failed · No funds transferred'
+  if (a.status === 'unpaid') return 'Closed · Unpaid'
+  return a.status
+}
+function BuyerActivity({
+  addr,
+  connect,
+}: {
+  addr: string
+  connect: Connect
+}) {
+  const [listed, setOwner] = useState('')
+  const [items, setItems] = useState<PayerActivity[]>([])
+  const [filter, setFilter] = useState('All')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const visible = !!addr && listed === addr
+  const inFlight = useRef(false)
+  const current = useRef(addr)
+  current.current = addr
+
+  useEffect(() => {
+    if (!addr || addr !== listed) {
+      if (listed) {
+        setOwner('')
+        setItems([])
+      }
+    }
+  }, [addr, listed])
+
+  async function load(mode: 'verify' | 'session') {
+    if (inFlight.current) return
+    inFlight.current = true
+    setBusy(true)
+    setFailure('')
+    try {
+      const payer = addr || (await connect())
+      if (!payer) return
+      const payload = { payer, offset: 0 }
+      const result =
+        mode === 'verify'
+          ? await authorized('activity', payload, payer)
+          : await call('activity', payload)
+      if (current.current && current.current !== payer) return
+      setOwner(payer)
+      setItems(result.items || [])
+    } catch (e) {
+      setFailure((e as Error).message)
+    } finally {
+      setBusy(false)
+      inFlight.current = false
+    }
+  }
+
+  useEffect(() => {
+    if (!addr || listed || busy) return
+    let active = true
+    call('activity', { payer: addr })
+      .then((r) => {
+        if (active) {
+          setOwner(addr)
+          setItems(r.items || [])
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [addr, listed, busy])
+
+  function bucket(a: PayerActivity) {
+    if (a.status === 'signing' && !a.mySigned) return 'Action needed'
+    if (a.status === 'settled') return 'Paid'
+    if (
+      a.uncertain ||
+      a.status === 'pending' ||
+      a.status === 'signing' ||
+      (a.status === 'open' && a.expires > a.serverTime)
+    )
+      return 'Active'
+    return 'Closed'
+  }
+
+  const shown = items.filter((a) => filter === 'All' || bucket(a) === filter)
+
+  return (
+    <section className="orders">
+      <div className="intro sellerIntro">
+        <div className="eyebrow">Buyer activity</div>
+        <h1>My payments &amp; receipts</h1>
+        <p>
+          See every group checkout you joined with this wallet, jump back in to
+          sign, or open verified receipts.
+        </p>
+      </div>
+      <div className="card">
+        {!visible ? (
+          <div className="box">
+            <b>Verify your wallet to view your activity</b>
+            <p>
+              Sign a free verification message with your wallet to list your
+              personal checkouts and receipts. No funds move.
+            </p>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => void load('verify')}
+            >
+              <Wallet />
+              {busy
+                ? 'Verifying wallet…'
+                : addr
+                  ? 'Verify & view my activity'
+                  : 'Connect & view my activity'}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="spread" style={{ marginBottom: 14 }}>
+              <div className="options" role="group" aria-label="Filter activity">
+                {['All', 'Action needed', 'Active', 'Paid', 'Closed'].map(
+                  (name) => (
+                    <button
+                      key={name}
+                      aria-pressed={filter === name}
+                      onClick={() => setFilter(name)}
+                    >
+                      {name}
+                    </button>
+                  ),
+                )}
+              </div>
+              <button
+                className="sub"
+                disabled={busy}
+                onClick={() => void load('session')}
+              >
+                <RefreshCw />
+                Refresh
+              </button>
+            </div>
+            {shown.length === 0 ? (
+              <div className="box">
+                <b>No matching payments yet</b>
+                <p>
+                  {items.length === 0
+                    ? 'When you join a checkout with this wallet, your pending sign-offs and receipts will appear here.'
+                    : 'No payments match this filter.'}
+                </p>
+              </div>
+            ) : (
+              <div className="historyList">
+                {shown.map((a) => {
+                  const needsSign = a.status === 'signing' && !a.mySigned
+                  const paid = a.status === 'settled'
+                  const label = activityStatus(a)
+                  return (
+                    <article key={a.id} className="linkRow">
+                      <div>
+                        <b>{a.title}</b>
+                        <small>
+                          {a.seller} · {a.reference} · Your share:{' '}
+                          {money(a.myAmount)} USDC
+                          {a.myAsset && a.myAsset !== 'USDC'
+                            ? a.mySpent
+                              ? ' (paid ' + a.mySpent + ' ' + a.myAsset + ')'
+                              : ' (paying in ' +
+                                a.myAsset +
+                                ' · max ' +
+                                a.myCap +
+                                ' ' +
+                                a.myAsset +
+                                ')'
+                            : ' (USDC)'}
+                        </small>
+                        <small className={paid ? 'linkPaid' : undefined}>
+                          {label}
+                        </small>
+                      </div>
+                      <div className="actions">
+                        <a
+                          className={needsSign ? 'primary' : 'sub'}
+                          href={'#pay/' + a.id + '/' + a.invite}
+                        >
+                          {needsSign
+                            ? 'Sign now'
+                            : paid
+                              ? 'View receipt'
+                              : 'Open checkout'}
+                          <ArrowRight />
+                        </a>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </>
+        )}
+        {failure && (
+          <div role="alert" style={{ marginTop: 12 }}>
+            {failure}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
 function example(count: number): View {
   return {
     id: 'demo',
@@ -738,11 +1140,15 @@ export default function Checkout({
   offline = false,
   hosted = false,
   sandbox = false,
+  network,
 }: {
   offline?: boolean
   hosted?: boolean
   sandbox?: boolean
+  network?: ClientNetwork
 }) {
+  configureNetwork(network)
+  const mainnetMode = !!network?.isMainnet
   const copy = useRef<Fields | undefined>(undefined)
   const [personal, selectPersonal] = useState('')
   const [route, go] = useState(''),
@@ -773,9 +1179,13 @@ export default function Checkout({
             : undefined,
       )
       const saved =
-        ['', '#home', '#steps', '#uses', '#questions'].includes(next) &&
-        history.state?.landing
-      if (!saved && !['#steps', '#uses', '#questions'].includes(next))
+        ['', '#home', '#steps', '#stellar', '#uses', '#questions'].includes(
+          next,
+        ) && history.state?.landing
+      if (
+        !saved &&
+        !['#steps', '#stellar', '#uses', '#questions'].includes(next)
+      )
         window.scrollTo(0, 0)
       requestAnimationFrame(() => {
         if (location.hash !== next) return
@@ -791,12 +1201,19 @@ export default function Checkout({
           return
         }
         const t = document.querySelector<HTMLElement>(
-          ['#steps', '#uses', '#questions'].includes(next) ? next : 'main h1',
+          ['#steps', '#stellar', '#uses', '#questions'].includes(next)
+            ? next
+            : 'main h1',
         )
         if (t) {
           t.tabIndex = -1
           t.focus({ preventScroll: true })
-          if (next === '#steps' || next === '#uses' || next === '#questions')
+          if (
+            next === '#steps' ||
+            next === '#stellar' ||
+            next === '#uses' ||
+            next === '#questions'
+          )
             t.scrollIntoView()
         }
       })
@@ -859,13 +1276,31 @@ export default function Checkout({
       wait(false)
     }
   }
+  async function connectPasskey(mode: 'create' | 'unlock') {
+    if (offline || draft) return
+    wait(true)
+    err('')
+    try {
+      const address = await connectPasskeyWallet(mode)
+      disconnected('')
+      setAddr(address)
+      show('')
+      return address
+    } catch (e) {
+      err((e as Error).message)
+      throw e
+    } finally {
+      wait(false)
+    }
+  }
   async function forget() {
     wait(true)
     try {
       await call('logout', {})
+      lockPasskeyWallet()
       setAddr('')
       show('')
-      if (route.startsWith('#order/')) location.replace('#history')
+      if (effectiveRoute.startsWith('#order/')) location.replace('#history')
     } catch {
       err('Could not close the seller session. Reconnect and try again.')
     } finally {
@@ -885,49 +1320,80 @@ export default function Checkout({
     reset((x) => x + 1)
     location.hash = 'create'
   }
-  if (['', '#home', '#steps', '#uses', '#questions'].includes(route))
+  if (
+    !mainnetMode &&
+    ['', '#home', '#steps', '#stellar', '#uses', '#questions'].includes(route)
+  )
     return sandbox ? (
       <SandboxHome />
     ) : (
       <Landing start={start} offline={offline} hosted={hosted} />
     )
-  const liveRoom = /^#(pay|lead|order)\//.test(route)
+  const effectiveRoute =
+    mainnetMode && (route === '' || route === '#home') ? '#setup' : route
+  const needsOnboarding =
+    !offline &&
+    !addr &&
+    ['#setup', '#overview', '#history'].includes(effectiveRoute)
+  const liveRoom = /^#(pay|lead|order)\//.test(effectiveRoute)
   const payer = role !== undefined && role >= 0
   const demo = !!draft || offline
   const room = !!draft || liveRoom
   const merchant =
     !room &&
     !offline &&
-    ['#create', '#history', '#overview', '#setup'].includes(route)
+    !needsOnboarding &&
+    [
+      '#create',
+      '#history',
+      '#overview',
+      '#setup',
+      '#activity',
+      '#wallet',
+    ].includes(effectiveRoute)
   return (
     <>
       <header className={merchant ? 'workspace business' : 'workspace'}>
         <div className="workbar">
-          <a href="#home" aria-label="CrewCheckout home">
+          <a href={mainnetMode ? '/' : '#home'} aria-label="CrewCheckout home">
             <Logo />
           </a>
           {merchant && (
             <nav aria-label="Merchant">
               <a
                 href="#overview"
-                aria-current={route === '#overview' ? 'page' : undefined}
+                aria-current={effectiveRoute === '#overview' ? 'page' : undefined}
               >
                 <LayoutDashboard />
                 Overview
               </a>
               <a
                 href="#history"
-                aria-current={route === '#history' ? 'page' : undefined}
+                aria-current={effectiveRoute === '#history' ? 'page' : undefined}
               >
                 <ShoppingBag />
-                My orders
+                Payments
               </a>
               <a
                 href="#create"
-                aria-current={route === '#create' ? 'page' : undefined}
+                aria-current={effectiveRoute === '#create' ? 'page' : undefined}
               >
                 <FilePlus2 />
-                New order
+                New link
+              </a>
+              <a
+                href="#activity"
+                aria-current={effectiveRoute === '#activity' ? 'page' : undefined}
+              >
+                <ReceiptText />
+                My activity
+              </a>
+              <a
+                href="#wallet"
+                aria-current={effectiveRoute === '#wallet' ? 'page' : undefined}
+              >
+                <Wallet />
+                Wallet
               </a>
               <button onClick={() => open('records')}>
                 <FlaskConical />
@@ -935,17 +1401,17 @@ export default function Checkout({
               </button>
             </nav>
           )}
-          {!room && !merchant && (
+          {!room && !merchant && !needsOnboarding && (
             <nav aria-label="Merchant">
               <a
-                aria-current={route === '#create' ? 'page' : undefined}
+                aria-current={effectiveRoute === '#create' ? 'page' : undefined}
                 href="#create"
               >
                 New order
               </a>
               {!offline && (
                 <a
-                  aria-current={route === '#history' ? 'page' : undefined}
+                  aria-current={effectiveRoute === '#history' ? 'page' : undefined}
                   href="#history"
                 >
                   My orders
@@ -956,7 +1422,11 @@ export default function Checkout({
           )}
           <div className="rightBar">
             <span className="mode">
-              {demo ? 'Practice · No funds' : 'Stellar Testnet · No real funds'}
+              {demo
+                ? 'Practice · No funds'
+                : mainnetMode
+                  ? 'Stellar Mainnet · Live USDC'
+                  : 'Stellar Testnet · No real funds'}
             </span>
             {!demo && (
               <button className="dark" onClick={() => open('wallet')}>
@@ -1028,11 +1498,38 @@ export default function Checkout({
             addr={addr}
             back={back}
           />
-        ) : route === '#setup' && !offline ? (
-          <Welcome addr={addr} connect={connect} />
-        ) : (route === '#history' || route === '#overview') && !offline ? (
+        ) : needsOnboarding || (effectiveRoute === '#setup' && !offline) ? (
+          <Welcome
+            addr={addr}
+            connect={connect}
+            onPasskey={async (m) => {
+              await connectPasskey(m)
+            }}
+            isMainnet={mainnetMode}
+          />
+        ) : effectiveRoute === '#wallet' && !offline ? (
+          <section className="orders">
+            <div className="intro sellerIntro">
+              <div className="eyebrow">Passkey wallet</div>
+              <h1>Wallet &amp; withdrawals</h1>
+              <p>
+                View balances, send USDC/XLM/tokens, check transactions, or
+                export your key.
+              </p>
+            </div>
+            <PasskeyWalletPanel
+              address={addr}
+              unlock={async () => {
+                await connectPasskey('unlock')
+              }}
+            />
+          </section>
+        ) : effectiveRoute === '#activity' && !offline ? (
+          <BuyerActivity addr={addr} connect={connect} />
+        ) : (effectiveRoute === '#history' || effectiveRoute === '#overview') &&
+          !offline ? (
           <History
-            overview={route === '#overview'}
+            overview={effectiveRoute === '#overview'}
             addr={addr}
             connect={connect}
             duplicate={(fields) => {
@@ -1041,7 +1538,7 @@ export default function Checkout({
               location.hash = 'create'
             }}
           />
-        ) : route === '#create' ? (
+        ) : effectiveRoute === '#create' ? (
           <Seller
             key={editor}
             offline={offline}
@@ -1089,6 +1586,37 @@ export default function Checkout({
                 <div className="box">
                   <b>Connected wallet</b>
                   <code>{addr}</code>
+                </div>
+              )}
+              {addr && isPasskeyActive() && (
+                <a
+                  className="sub"
+                  href="#wallet"
+                  onClick={() => show('')}
+                >
+                  Open Wallet page (Balances, Withdraw &amp; Export) →
+                </a>
+              )}
+              {!addr && !payer && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  {getStoredPasskey() && (
+                    <button
+                      type="button"
+                      className="sub"
+                      disabled={busy}
+                      onClick={() => void connectPasskey('unlock').catch(() => {})}
+                    >
+                      Unlock Passkey wallet
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="sub"
+                    disabled={busy}
+                    onClick={() => void connectPasskey('create').catch(() => {})}
+                  >
+                    Create Passkey wallet
+                  </button>
                 </div>
               )}
               <button className="primary" disabled={busy} onClick={connect}>

@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DatabaseSync as SnapshotDatabase } from '../edge/database.mjs'
 import { StrKey } from '@stellar/stellar-sdk'
 import { units, combine, verifyReply } from '../prototype/signatures.mjs'
+import { getNetwork } from './network.mjs'
 
 const secret = () => randomBytes(24).toString('base64url')
 const digest = (s) => createHash('sha256').update(s).digest('hex')
@@ -159,7 +160,11 @@ const inFlight = (o) =>
 
 export function createStore(
   provider,
-  file = join(process.cwd(), 'local', 'crew.sqlite'),
+  file = join(
+    process.cwd(),
+    'local',
+    getNetwork().isMainnet ? 'crew-mainnet.sqlite' : 'crew.sqlite',
+  ),
   now = () => Math.floor(Date.now() / 1000),
 ) {
   if (file !== ':memory:' && !file?.data)
@@ -533,6 +538,71 @@ export function createStore(
         }
       })
   }
+  function activity(payerAddress, offset = 0, limit = 30) {
+    const payer = wallet(payerAddress)
+    const rows = db
+      .prepare(
+        "SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.terms!='purged' ORDER BY m.rowid DESC LIMIT 200",
+      )
+      .all()
+    const matches = []
+    for (const record of rows) {
+      const row = unpack(record)
+      expire(row)
+      const myIndex = row.o.shares.findIndex((s) => s.address === payer)
+      if (myIndex < 0) continue
+      const share = row.o.shares[myIndex]
+      const { admin } = credentials(row.o.id)
+      const leader = leaderKey(admin, row.o.attempt)
+      const token = invite(leader, myIndex, share.generation || 0)
+      const {
+        id,
+        reference,
+        title,
+        seller,
+        total,
+        status,
+        delivered,
+        attempt,
+        expires,
+        maxTime,
+        confirmedAt,
+        ledger,
+        hash,
+        fee,
+      } = row.o
+      matches.push({
+        id,
+        reference,
+        title,
+        seller,
+        total,
+        status,
+        delivered: !!delivered,
+        attempt,
+        expires,
+        maxTime,
+        confirmedAt,
+        ledger,
+        hash,
+        fee,
+        serverTime: now(),
+        uncertain: !!inFlight(row.o),
+        myIndex,
+        myName: share.name,
+        myAmount: share.amount,
+        myAsset: share.asset,
+        myCap: share.cap,
+        mySpent: share.spent,
+        mySigned: !!share.signed,
+        count: row.o.shares.length,
+        joined: row.o.shares.filter((s) => s.address).length,
+        signed: row.o.shares.filter((s) => s.signed).length,
+        invite: token,
+      })
+    }
+    return matches.slice(offset, offset + limit)
+  }
   function view({ o, me, revision }, token) {
     if (!token) return // The background worker has no user session.
     const result = {
@@ -732,9 +802,28 @@ export function createStore(
         ),
       'Each participant and the merchant must use a different wallet.',
     )
-    check(asset === 'USDC' || asset === 'XLM', 'Choose test USDC or XLM.')
+    const isCustomToken =
+      asset !== 'USDC' &&
+      asset !== 'XLM' &&
+      typeof asset === 'string' &&
+      /^[A-Za-z0-9]{1,12}$/.test(asset) &&
+      (asset === 'EURC' ||
+        (typeof payload.assetIssuer === 'string' &&
+          StrKey.isValidEd25519PublicKey(payload.assetIssuer)))
+    check(
+      asset === 'USDC' || asset === 'XLM' || isCustomToken,
+      'Choose a supported Stellar asset.',
+    )
     const cap = asset === 'USDC' ? s.amount : payload.cap
     amount(cap)
+    const assetIssuer =
+      isCustomToken && typeof payload.assetIssuer === 'string'
+        ? payload.assetIssuer
+        : undefined
+    const path =
+      isCustomToken && Array.isArray(payload.path) && payload.path.length <= 5
+        ? payload.path
+        : undefined
     check(
       (payload.feePayer === undefined || payload.feePayer === (me === 0)) &&
         (payload.feeStroops === undefined ||
@@ -747,12 +836,20 @@ export function createStore(
       409,
     )
     o.hasActivity = true
-    Object.assign(s, { address, asset, cap })
+    Object.assign(s, {
+      address,
+      asset,
+      cap,
+      ...(assetIssuer ? { assetIssuer } : {}),
+      ...(path ? { path } : {}),
+    })
     const failedCheck = (e, isPayer) => {
       // A failed eligibility check must never leave an unverified claim.
       delete s.address
       delete s.asset
       delete s.cap
+      delete s.assetIssuer
+      delete s.path
       o.blocker = problem(
         o,
         e,
@@ -841,7 +938,7 @@ export function createStore(
         422,
       )
     }
-    const { unsigned, hash, maxTime } = built
+    const { unsigned, hash, maxTime, fee } = built
     const time = now()
     check(
       Number.isSafeInteger(maxTime) &&
@@ -859,7 +956,13 @@ export function createStore(
       409,
     )
     delete o.blocker
-    Object.assign(o, { unsigned, hash, maxTime, status: 'signing' })
+    Object.assign(o, {
+      unsigned,
+      hash,
+      maxTime,
+      fee: fee ?? String(100 * o.shares.length),
+      status: 'signing',
+    })
     save(row)
   }
   function withdraw(row, payload) {
@@ -1154,5 +1257,5 @@ export function createStore(
       .get().count
     return { examined: due.length, errors, escalated }
   }
-  return { handle, owner, history, sweep, close: () => db.close() }
+  return { handle, owner, history, activity, sweep, close: () => db.close() }
 }

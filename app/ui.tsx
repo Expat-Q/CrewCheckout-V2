@@ -1,3 +1,4 @@
+'use client'
 import { useRef, useEffect, useState } from 'react'
 import { X, Copy, Check, ExternalLink } from 'lucide-react'
 

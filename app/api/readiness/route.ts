@@ -1,12 +1,14 @@
-import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
+import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
 import { merchantCheck, payerCheck } from '../../../service/stellar.mjs'
 import { pilotLimits } from '../../../service/pilot-limits.mjs'
 import { units } from '../../../prototype/signatures.mjs'
+import { runWithNetwork } from '../../../service/network.mjs'
 export const runtime = 'nodejs'
 const permit = pilotLimits({ readiness: 120 })
 // A read-only snapshot. No order, invitation, challenge or secret is required.
 export async function POST(req: Request) {
-  if (!canUseTestnet()) return unavailable()
+  if (!canUsePayments()) return unavailable()
+  return runWithNetwork(req, async () => {
   const headers = new Headers({ 'Cache-Control': 'private, no-store' })
   const fail = (error: string, status: number) =>
     Response.json({ error }, { headers, status })
@@ -51,7 +53,8 @@ export async function POST(req: Request) {
       throw Error()
     if (data.asset !== 'receive') {
       if (
-        !['USDC', 'XLM'].includes(data.asset) ||
+        typeof data.asset !== 'string' ||
+        !/^[A-Za-z0-9]{1,12}$/.test(data.asset) ||
         !Number.isInteger(data.count) ||
         data.count < 1 ||
         data.count > 5 ||
@@ -62,7 +65,7 @@ export async function POST(req: Request) {
       )
         throw Error()
       if (
-        data.asset === 'XLM' &&
+        data.asset !== 'USDC' &&
         (typeof data.cap !== 'string' || units(data.cap) <= 0n)
       )
         throw Error()
@@ -71,11 +74,12 @@ export async function POST(req: Request) {
     return fail('Check your address and amount.', 400)
   }
   try {
-    const { address, asset, amount, cap, index, count, merchant } = data
+    const { address, asset, assetIssuer, amount, cap, index, count, merchant } =
+      data
     if (asset === 'receive') await merchantCheck(address, amount)
     else {
       const shares = Array.from({ length: count }, (_, i) =>
-        i === index ? { address, asset, amount, cap } : {},
+        i === index ? { address, asset, assetIssuer, amount, cap } : {},
       )
       await payerCheck({ shares, merchant }, index)
     }
@@ -83,8 +87,9 @@ export async function POST(req: Request) {
   } catch (e) {
     const error = e as { publicMessage?: string; retryable?: boolean }
     return fail(
-      error.publicMessage || 'Could not check Testnet. Try again.',
+      error.publicMessage || 'Could not check network. Try again.',
       error.retryable ? 503 : 422,
     )
   }
+  })
 }

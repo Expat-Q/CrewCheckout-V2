@@ -86,7 +86,7 @@ export async function sweep(env, deadline = Infinity) {
   const rows = (
     await sql(
       db,
-      'SELECT version,payload FROM crew_order WHERE due<=? ORDER BY due LIMIT 12',
+      'SELECT version,payload FROM crew_order WHERE due<=? ORDER BY CASE WHEN source IS NOT NULL THEN 0 ELSE 1 END, due LIMIT 25',
       now(),
     ).all()
   ).results

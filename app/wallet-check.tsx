@@ -1,62 +1,80 @@
 import { useEffect, useState } from 'react'
-import { issuer, net, short, units, wallet, walletPrompt } from './core'
+import {
+  allowFriendbot,
+  isMainnet,
+  issuer,
+  net,
+  networkHeaders,
+  networkLabel,
+  short,
+  units,
+  wallet,
+  walletPrompt,
+} from './core'
+import { isPasskeyActive } from './passkey-wallet'
 import { CopyButton } from './ui'
 import './wallet-check.css'
 
-export function SetupSteps({ payer }: { payer: boolean }) {
+const MAINNET_USDC_ISSUER =
+  'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
+
+export function SetupSteps({
+  payer,
+  mode = 'testnet',
+}: {
+  payer: boolean
+  mode?: 'testnet' | 'mainnet'
+}) {
+  if (mode === 'mainnet') {
+    return (
+      <div className="testSteps">
+        <ol>
+          <li>
+            Unlock{' '}
+            <a href="https://varialwallet.com/" target="_blank" rel="noreferrer">
+              Varial
+            </a>{' '}
+            and switch to <b>Stellar Mainnet</b>.
+          </li>
+          <li>Hold at least <b>2 XLM</b> for reserves and network fees.</li>
+          <li>
+            {payer ? 'Paying in XLM or another token? Skip this. ' : ''}Click{' '}
+            <b>Enable USDC</b> (or add issuer below):
+            <code>{MAINNET_USDC_ISSUER}</code>
+            <CopyButton value={MAINNET_USDC_ISSUER} label="Copy issuer" />
+          </li>
+        </ol>
+      </div>
+    )
+  }
   return (
     <div className="testSteps">
       <ol>
         <li>
-          Install the desktop browser extension from{' '}
+          Unlock{' '}
           <a href="https://varialwallet.com/" target="_blank" rel="noreferrer">
             Varial
-          </a>
-          . Unlock a separate single-signer account and select{' '}
-          <b>Stellar Testnet</b>.
+          </a>{' '}
+          and switch to <b>Stellar Testnet</b>.
         </li>
         <li>
-          For a new wallet, select Get free test XLM. You can also use your
-          public G address in{' '}
+          Click <b>Get free test XLM</b> (or use{' '}
           <a
             href="https://lab.stellar.org/account/fund"
             target="_blank"
             rel="noreferrer"
           >
             Stellar Lab
-          </a>{' '}
-          to fund a new account with test XLM. Never enter secret keys or
-          recovery words on a website.
+          </a>
+          ).
         </li>
         <li>
-          {payer ? 'Paying in XLM? Skip this step. ' : ''}Choose Enable USDC in
-          my wallet and approve the setup. To set up manually, add test USDC in
-          your wallet using this issuer. This creates a trustline
-          {payer ? '.' : ' that needs room for the full order.'}
+          {payer ? 'Paying in XLM or another token? Skip this. ' : ''}Click{' '}
+          <b>Enable USDC</b> (or add issuer below):
           <code>{issuer}</code>
           <CopyButton value={issuer} label="Copy issuer" />
-          {payer && (
-            <p>
-              For test USDC, select Stellar Testnet at{' '}
-              <a
-                href="https://faucet.circle.com/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Circle’s faucet
-              </a>{' '}
-              if available.
-            </p>
-          )}
-        </li>
-        <li>
-          Return to this tab and reconnect. If you changed accounts, use Wallet
-          to reconnect first.
         </li>
       </ol>
-      <a href={payer ? '#buyer' : '#demo/2'} target="_blank" rel="noreferrer">
-        Practice in a new tab without a wallet ↗
-      </a>
     </div>
   )
 }
@@ -69,14 +87,18 @@ export function DeviceCheck({ payer }: { payer?: boolean } = {}) {
     async function run() {
       if (!window.isSecureContext)
         return 'Use your original HTTPS checkout link.'
+      if (isPasskeyActive())
+        return 'Passkey wallet active on ' + networkLabel + '.'
+      if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+        return 'Mobile browser detected. Use a Passkey or open on desktop with Varial.'
       const api = await import('@stellar/varial-sdk')
       if (!(await api.isConnected()).isConnected)
         return 'Extension unavailable. This browser cannot sign. Open the original link on a desktop with Varial.'
       const info = await api.getNetwork()
       if (!info.networkPassphrase) return 'Unlock Varial to check your network.'
       return info.networkPassphrase === net
-        ? 'Varial detected on Stellar Testnet.'
-        : 'Switch Varial to Stellar Testnet before connecting.'
+        ? 'Varial detected on ' + networkLabel + '.'
+        : 'Switch Varial to ' + networkLabel + ' before connecting.'
     }
     const fallback =
       'Could not detect Varial. Unlock the extension in a desktop browser.'
@@ -99,9 +121,10 @@ export function DeviceCheck({ payer }: { payer?: boolean } = {}) {
     <div className="deviceCheck">
       <span role="status">{status}</span>{' '}
       {!status.startsWith('Checking') &&
-        !status.startsWith('Varial detected') && (
+        !status.startsWith('Varial detected') &&
+        !status.startsWith('Passkey wallet active') && (
           <>
-            {payer !== undefined && (
+            {payer !== undefined && status.includes('unavailable') && (
               <div className="deviceHelp">
                 <a
                   href="https://varialwallet.com/"
@@ -110,18 +133,14 @@ export function DeviceCheck({ payer }: { payer?: boolean } = {}) {
                 >
                   Get Varial for desktop ↗
                 </a>
-                <a
-                  href={payer ? '#buyer' : '#demo/2'}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Practice without a wallet ↗
-                </a>
-                {payer && (
-                  <span>
-                    Keep your invite private. Open the original link on your own
-                    computer.
-                  </span>
+                {!isMainnet && (
+                  <a
+                    href={payer ? '#buyer' : '#demo/2'}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Practice without a wallet ↗
+                  </a>
                 )}
               </div>
             )}
@@ -148,7 +167,7 @@ async function setupRequest(
 ) {
   const response = await fetch('/api/setup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...networkHeaders() },
     body: JSON.stringify({ action, address, signed }),
     signal: AbortSignal.timeout(48000),
   })
@@ -267,7 +286,8 @@ function WalletAction({
 }
 type Props = {
   address: string
-  asset: 'receive' | 'XLM' | 'USDC'
+  asset: string
+  assetIssuer?: string
   amount: string
   cap?: string
   count?: number
@@ -277,7 +297,7 @@ type Props = {
 export async function checkFunds(data: Props, signal: AbortSignal) {
   const res = await fetch('/api/readiness', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...networkHeaders() },
     body: JSON.stringify(data),
     signal,
   })
@@ -297,7 +317,8 @@ export function WalletCheck(
   const { asset, address, amount, cap } = data
   const payer = asset !== 'receive'
   const hasPrice = units(amount) > 0n
-  const ready = address && (asset !== 'XLM' || units(cap || '') > 0n)
+  const ready =
+    address && (asset === 'receive' || asset === 'USDC' || units(cap || '') > 0n)
   const query = JSON.stringify({
     ...data,
     amount: !payer && !hasPrice ? '0.0000002' : amount,
@@ -321,8 +342,10 @@ export function WalletCheck(
     }
   }, [query, retry, ready])
   const current = status?.query === query ? status : undefined
-  const fund = current?.error.startsWith('Account not found.')
-  const enable = current?.error.includes('authorized testnet USDC trustline')
+  const fund = allowFriendbot && current?.error.startsWith('Account not found.')
+  const enable =
+    current?.error.includes('authorized testnet USDC trustline') ||
+    current?.error.includes('authorized USDC trustline')
   const outcome = !ready ? '' : !current ? 'Checking wallet…' : current.error
   useEffect(() => {
     report?.(outcome)
@@ -370,7 +393,7 @@ export function WalletCheck(
           }}
         />
       )}
-      {address && current?.error.includes('more testnet USDC') && (
+      {address && !isMainnet && current?.error.includes('more testnet USDC') && (
         <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
           Get test USDC from Circle ↗
         </a>
@@ -408,7 +431,7 @@ export function WalletCheck(
       </div>
       <details>
         <summary>Wallet setup and funding</summary>
-        <SetupSteps payer={payer} />
+        <SetupSteps payer={payer} mode={isMainnet ? 'mainnet' : 'testnet'} />
       </details>
     </div>
   )

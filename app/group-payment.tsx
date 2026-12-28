@@ -1,12 +1,25 @@
 import { WalletCheck } from './wallet-check'
-import { useState } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { ArrowRight, Check, RefreshCw, Wallet } from 'lucide-react'
-import { type View, decimal, units, money, issuer } from './core'
+import { type View, decimal, units, money, issuer, networkHeaders } from './core'
 
 export function fee(view: View) {
-  return decimal(BigInt(view.shares.length * 100))
+  return decimal(BigInt(view.fee || view.shares.length * 100))
 }
-export type Selection = { asset: 'USDC' | 'XLM'; cap: string }
+export type Selection = {
+  asset: string
+  assetIssuer?: string
+  cap: string
+  path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>
+}
+type WalletAsset = {
+  code: string
+  issuer?: string
+  balance: string
+  direct: boolean
+  estimate?: string
+  path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>
+}
 export function Payment({
   view,
   demo,
@@ -28,10 +41,43 @@ export function Payment({
   // This quote is only used in the fictional walkthrough. Testnet users
   // must request an actual quote and enter their own limit.
   const sample = demo && view.me === 1
+  const choiceKey =
+    !demo && view.id
+      ? 'crew-pay-choice-' + view.id + '-' + (view.attempt || 1) + '-' + view.me
+      : ''
+  const restored = (() => {
+    if (!choiceKey) return null
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(choiceKey) || 'null')
+      if (saved && typeof saved.asset === 'string' && saved.asset)
+        return saved as {
+          asset: string
+          assetIssuer?: string
+          cap?: string
+        }
+    } catch {}
+    return null
+  })()
   const cost = (units(mine.amount) + 1n) / 2n
-  const [asset, choose] = useState<Selection['asset']>(sample ? 'XLM' : 'USDC')
+  const [asset, choose] = useState<string>(
+    restored?.asset ?? (sample ? 'XLM' : 'USDC'),
+  )
+  const [assetIssuer, setAssetIssuer] = useState<string | undefined>(
+    restored?.assetIssuer,
+  )
+  const [routePath, setRoutePath] = useState<Selection['path']>([])
+  const [walletAssets, setWalletAssets] = useState<WalletAsset[]>([])
   const [estimate, rate] = useState(sample ? decimal(cost) : '')
-  const [cap, max] = useState(sample ? decimal(cost + (cost + 2n) / 3n) : '')
+  const [cap, max] = useState(
+    restored?.asset &&
+      restored.asset !== 'USDC' &&
+      typeof restored.cap === 'string'
+      ? restored.cap
+      : sample
+        ? decimal(cost + (cost + 2n) / 3n)
+        : '',
+  )
+  const customCap = useRef(false)
   const [until, expires] = useState(sample ? now + 60 : 0)
   const [error, warn] = useState('')
   const [busy, setBusy] = useState(false)
@@ -41,35 +87,93 @@ export function Payment({
   const locked = !!(mine.expected && mine.expected !== addr)
   const walletNeeded = !demo && (!addr || locked)
   const feePayer = view.me === 0
+  const converted = asset !== 'USDC'
   const xlm = asset === 'XLM'
   const quoted = units(estimate) > 0n
   const delta = units(cap) - units(estimate)
-  const invalid = xlm && (!quoted || delta < 0n || now >= until)
-  const buffer = feePayer ? BigInt(view.shares.length * 100) : 0n
-  async function quote() {
+  const invalid = converted && (!quoted || delta < 0n || now >= until)
+  const buffer = feePayer && xlm ? BigInt(view.shares.length * 100) : 0n
+  useEffect(() => {
+    if (!choiceKey) return
+    try {
+      sessionStorage.setItem(
+        choiceKey,
+        JSON.stringify({ asset, assetIssuer, cap }),
+      )
+    } catch {}
+  }, [choiceKey, asset, assetIssuer, cap])
+  // Automatically discover any payable Stellar tokens held in the connected wallet.
+  useEffect(() => {
+    if (demo || !addr || locked) {
+      setWalletAssets([])
+      return
+    }
+    const ctrl = new AbortController()
+    fetch(
+      '/api/wallet-assets?address=' +
+        encodeURIComponent(addr) +
+        '&amount=' +
+        encodeURIComponent(mine.amount),
+      { headers: networkHeaders(), signal: ctrl.signal },
+    )
+      .then((r) => (r.ok ? r.json() : { assets: [] }))
+      .then((d) => {
+        if (!ctrl.signal.aborted && Array.isArray(d.assets))
+          setWalletAssets(d.assets)
+      })
+      .catch(() => {})
+    return () => ctrl.abort()
+  }, [demo, addr, locked, mine.amount])
+  const quote = useCallback(async () => {
     warn('')
     setBusy(true)
     rate('')
     try {
-      let cost = ''
-      if (demo) cost = decimal((units(mine.amount) + 1n) / 2n)
+      let nextCost = ''
+      let nextPath: Selection['path'] = []
+      if (demo) nextCost = decimal((units(mine.amount) + 1n) / 2n)
       else {
-        const r = await fetch(
-          '/api/quote?amount=' + encodeURIComponent(mine.amount),
-          { signal: AbortSignal.timeout(15000) },
-        )
+        const params = new URLSearchParams({
+          amount: mine.amount,
+          asset,
+          ...(assetIssuer ? { issuer: assetIssuer } : {}),
+        })
+        const r = await fetch('/api/quote?' + params.toString(), {
+          headers: networkHeaders(),
+          signal: AbortSignal.timeout(15000),
+        })
         const d = await r.json()
         if (!r.ok || !units(d.amount)) throw Error(d.error || 'No valid quote.')
-        cost = d.amount
+        nextCost = d.amount
+        nextPath = Array.isArray(d.path) ? d.path : []
       }
-      rate(cost)
-      expires(now + 60)
+      rate(nextCost)
+      setRoutePath(nextPath)
+      expires(Math.floor(Date.now() / 1000) + 60)
+      if (!customCap.current) {
+        const p = units(nextCost)
+        const buffered = decimal(p + (p * 2n) / 100n + (p < 50n ? 1n : 0n))
+        max((prev) =>
+          units(prev) >= p ? prev : units(buffered) > p ? buffered : nextCost,
+        )
+      }
     } catch (e) {
       warn((e as Error).message)
     } finally {
       setBusy(false)
     }
-  }
+  }, [demo, mine.amount, asset, assetIssuer])
+  useEffect(() => {
+    if (converted && !quoted && !busy && !error) void quote()
+  }, [converted, quoted, busy, error, quote])
+  const extraTokens = walletAssets.filter(
+    (a) => a.code !== 'USDC' && a.code !== 'XLM',
+  )
+  const currencyChoices: Array<{ code: string; issuer?: string }> = [
+    { code: 'USDC' },
+    { code: 'XLM' },
+    ...extraTokens.map((a) => ({ code: a.code, issuer: a.issuer })),
+  ]
   return (
     <>
       {!demo && view.shares.length > 1 && (
@@ -104,19 +208,31 @@ export function Payment({
         role="group"
         aria-label="Choose your payment currency"
       >
-        {(['USDC', 'XLM'] as const).map((a) => (
-          <button
-            key={a}
-            disabled={busy || disabled}
-            aria-pressed={asset === a}
-            onClick={() => {
-              choose(a)
-              warn('')
-            }}
-          >
-            {a === asset && <Check />}Pay in {a}
-          </button>
-        ))}
+        {currencyChoices.map((c) => {
+          const selected =
+            asset === c.code && (assetIssuer || '') === (c.issuer || '')
+          return (
+            <button
+              key={c.code + ':' + (c.issuer || '')}
+              disabled={busy || disabled}
+              aria-pressed={selected}
+              onClick={() => {
+                if (!selected) {
+                  customCap.current = false
+                  rate('')
+                  max('')
+                  setRoutePath([])
+                  expires(0)
+                }
+                choose(c.code)
+                setAssetIssuer(c.issuer)
+                warn('')
+              }}
+            >
+              {selected && <Check />}Pay in {c.code}
+            </button>
+          )
+        })}
       </div>
       {!demo && (
         <div className="approvalGuide">
@@ -133,11 +249,11 @@ export function Payment({
           </ol>
         </div>
       )}
-      {xlm ? (
+      {converted ? (
         <div className="box">
           <p>
             {view.seller} receives {money(mine.amount)} USDC from your share. If
-            the XLM cost exceeds your limit, nobody pays their share.
+            the {asset} cost exceeds your limit, nobody pays their share.
           </p>
           <button
             className="text violet"
@@ -157,7 +273,7 @@ export function Payment({
           {quoted && (
             <>
               <b>
-                {demo ? 'Fictional estimate' : 'Estimate'} · {estimate} XLM
+                {demo ? 'Fictional estimate' : 'Estimate'} · {estimate} {asset}
               </b>
               <small>
                 {until <= now
@@ -173,7 +289,7 @@ export function Payment({
                 role="group"
                 aria-label="Margin above XLM estimate"
               >
-                {[0, 1, 5].map((percent) => {
+                {[0, 2, 5].map((percent) => {
                   const price = units(estimate)
                   const limit = decimal(
                     price + (price * BigInt(percent)) / 100n,
@@ -192,7 +308,10 @@ export function Payment({
                         units(cap) === units(limit) &&
                         (percent === 0 || units(limit) > price)
                       }
-                      onClick={() => max(limit)}
+                      onClick={() => {
+                        customCap.current = true
+                        max(limit)
+                      }}
                     >
                       {percent === 0 ? 'Exact' : '+' + percent + '%'}
                     </button>
@@ -204,13 +323,16 @@ export function Payment({
                 raises your limit.
               </small>
               <label>
-                Maximum spend in XLM
+                Maximum spend in {asset}
                 <input
                   inputMode="decimal"
                   disabled={disabled}
                   aria-invalid={!!cap && delta < 0n}
                   value={cap}
-                  onChange={(e) => max(e.target.value)}
+                  onChange={(e) => {
+                    customCap.current = true
+                    max(e.target.value)
+                  }}
                   placeholder="Your limit"
                 />
               </label>
@@ -249,11 +371,16 @@ export function Payment({
               {!invalid && (
                 <div role="status" className="limitReview">
                   <b>
-                    Review your maximum · {decimal(units(cap) + buffer)} XLM
+                    Review your maximum · {decimal(units(cap) + buffer)} {asset}
                   </b>
                   <p>
                     {feePayer
-                      ? cap + ' XLM plus ' + fee(view) + ' XLM network fee. '
+                      ? cap +
+                        ' ' +
+                        asset +
+                        ' plus ' +
+                        fee(view) +
+                        ' XLM network fee. '
                       : 'No fee for you. '}
                     {view.seller} receives {money(mine.amount)} USDC if the
                     payment succeeds.
@@ -273,6 +400,7 @@ export function Payment({
           report={report}
           address={addr}
           asset={asset}
+          assetIssuer={assetIssuer}
           amount={mine.amount}
           cap={cap}
           index={view.me}
@@ -333,17 +461,19 @@ export function Payment({
         )}
         <div className="payBar">
           <small className="payTo">
-            {mine.name} → {view.seller} · {money(mine.amount)} USDC
+            {mine.name} → {view.seller} · Seller gets {money(mine.amount)} USDC
           </small>
           <small>
-            {xlm && units(cap) > 0n
-              ? 'At most ' +
+            {converted && units(cap) > 0n
+              ? 'Debited from your wallet: up to ' +
                 decimal(units(cap) + buffer) +
-                ' XLM' +
-                (feePayer ? ' including fee' : ' · No fee for you')
-              : money(mine.amount) +
-                ' USDC' +
-                (xlm ? ' to seller' : '') +
+                ' ' +
+                asset +
+                (feePayer ? ' (incl. fee)' : ' · No fee for you')
+              : 'Debited from your wallet: ' +
+                money(mine.amount) +
+                ' ' +
+                (converted ? 'USDC equiv. in ' + asset : 'USDC') +
                 ' · ' +
                 (feePayer
                   ? 'Plus ' + fee(view) + ' XLM fee'
@@ -356,13 +486,13 @@ export function Payment({
                 : 'Resolve the wallet check above to continue.'}
             </small>
           )}
-          {xlm && !walletNeeded && invalid && (
+          {converted && !walletNeeded && invalid && (
             <small>
               {!quoted
                 ? 'Get a quote before joining.'
                 : until <= now
                   ? 'Refresh your quote.'
-                  : 'Set a limit of at least ' + estimate + ' XLM.'}
+                  : 'Set a limit of at least ' + estimate + ' ' + asset + '.'}
             </small>
           )}
           <button
@@ -378,16 +508,23 @@ export function Payment({
             onClick={() =>
               walletNeeded
                 ? connect()
-                : submit({ asset, cap: xlm ? cap : mine.amount })
+                : submit({
+                    asset,
+                    ...(assetIssuer ? { assetIssuer } : {}),
+                    cap: converted ? cap : mine.amount,
+                    ...(converted && routePath?.length
+                      ? { path: routePath }
+                      : {}),
+                  })
             }
           >
             {demo
-              ? 'Simulate joining as ' + mine.name
+              ? 'Simulate joining in ' + asset + ' as ' + mine.name
               : !addr
-                ? 'Connect wallet to join'
+                ? 'Connect wallet to pay in ' + asset
                 : locked
                   ? 'Reconnect assigned wallet'
-                  : 'Join checkout'}
+                  : 'Join · Pay in ' + asset}
             {demo ? <ArrowRight /> : <Wallet />}
           </button>
         </div>

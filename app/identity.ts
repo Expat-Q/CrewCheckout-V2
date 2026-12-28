@@ -1,5 +1,5 @@
 import { rememberConsent } from './consent'
-import { call, net, wallet, walletPrompt } from './core'
+import { call, isMainnet, net, wallet, walletPrompt } from './core'
 
 async function fingerprint(intent: Record<string, unknown>) {
   const values = Object.keys(intent)
@@ -34,7 +34,11 @@ export async function authorized(
     typeof message !== 'string' ||
     typeof nonce !== 'string' ||
     !message.startsWith(
-      'CrewCheckout / Stellar testnet\n' + location.origin + '\n',
+      'CrewCheckout / ' +
+        (isMainnet ? 'Stellar Mainnet' : 'Stellar testnet') +
+        '\n' +
+        location.origin +
+        '\n',
     ) ||
     !message.includes('\nWallet ' + address + '\nNetwork ' + net + '\n') ||
     !message.endsWith('\nNonce ' + nonce + '\nRequest ' + expected)

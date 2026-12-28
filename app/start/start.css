@@ -1,0 +1,174 @@
+.startPage {
+  min-height: 100svh;
+  background: var(--bg, #faf9f3);
+  color: var(--pine, #073e34);
+}
+.startHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 6%;
+  border-bottom: 1px solid var(--border, #d5ded4);
+  flex-wrap: wrap;
+}
+.startHeader nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.startHeader nav a {
+  font-weight: 650;
+  color: var(--pine, #073e34);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.startHeader nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.startMain {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: clamp(44px, 7vh, 84px) 6%;
+}
+.startEyebrow {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint, #50635b);
+  margin-bottom: 12px;
+}
+.startMain h1 {
+  font: normal clamp(40px, 5vw, 66px) / 1.06 var(--book, Instrument, Georgia, serif);
+  letter-spacing: -0.01em;
+  margin: 0 0 14px;
+}
+.startLead {
+  font-size: clamp(16px, 1.35vw, 19px);
+  color: var(--faint, #50635b);
+  max-width: 640px;
+  margin: 0 0 40px;
+  line-height: 1.55;
+}
+.modeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.modeCard {
+  border-radius: 20px;
+  padding: clamp(24px, 3.2vw, 38px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border: 1px solid var(--border, #d5ded4);
+  background: #ffffff;
+}
+.sandboxCard {
+  background: var(--sage, #e7efdc);
+  border-color: #c8d8c2;
+}
+.modeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.modeTop svg {
+  width: 28px;
+  height: 28px;
+  color: var(--pine, #073e34);
+}
+.pillLive,
+.pillLocked,
+.pillSandbox {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+}
+.pillLive {
+  background: #d8f8e1;
+  color: #065f3c;
+}
+.pillLocked {
+  background: #ecefe9;
+  color: #3e524b;
+}
+.pillSandbox {
+  background: #fff0c7;
+  color: #60430b;
+}
+.modeCard h2 {
+  font: normal clamp(28px, 2.6vw, 36px) / 1.1 var(--book, Instrument, Georgia, serif);
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.modeCard p {
+  margin: 0;
+  color: #2b423b;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.modeList {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  color: #2b423b;
+}
+.modeActions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 8px;
+}
+.modeActions .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--pine, #073e34);
+  color: #ffffff;
+  font-weight: 650;
+  padding: 14px 20px;
+  border-radius: 10px;
+  min-height: 48px;
+}
+.modeActions .primary:hover {
+  background: #195749;
+}
+.modeSubLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  font-size: 14px;
+}
+.modeSubLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--pine, #073e34);
+  min-height: 36px;
+}
+.modeSubLinks a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.modeSubLinks svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 780px) {
+  .modeGrid {
+    grid-template-columns: 1fr;
+  }
+}

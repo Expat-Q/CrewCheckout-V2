@@ -9,7 +9,11 @@ export function SandboxHome() {
         <a href="/">
           <Logo />
         </a>
-        <a href="/mainnet">Mainnet · Closed</a>
+        <div className="labNav">
+          <a href="/start">Choose mode</a>
+          <a href="#activity">My activity</a>
+          <a href="/mainnet">Mainnet</a>
+        </div>
       </header>
       <main>
         <small>Stellar Testnet · No real funds</small>
@@ -24,7 +28,7 @@ export function SandboxHome() {
               submitted.
             </p>
             <a className="primary" href="#demo/2">
-              Walk through a sale <ArrowRight />
+              Try demo <ArrowRight />
             </a>
             <a href="#buyer">Open a sample invitation →</a>
           </section>
@@ -36,9 +40,9 @@ export function SandboxHome() {
               to join and sign.
             </p>
             <a className="primary" href="#setup">
-              Set up a test order <ArrowRight />
+              Set up a test payment link <ArrowRight />
             </a>
-            <a href="#overview">Manage test orders →</a>
+            <a href="#overview">Manage payments →</a>
           </section>
         </div>
         <details>

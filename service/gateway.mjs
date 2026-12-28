@@ -13,6 +13,7 @@ export const limits = Object.freeze({
   challenge: 320,
   unlock: 60,
   history: 60,
+  activity: 60,
   recover: 60,
   archive: 60,
   unarchive: 60,
@@ -95,6 +96,25 @@ export function createGateway(
         )
       }
       return response(await store.handle(intent), prove ? merchant : null)
+    }
+    if (action === 'activity') {
+      const { payer, offset = 0 } = intent
+      requireThat(
+        typeof payer === 'string' && payer.length === 56,
+        'Connect your wallet to view activity.',
+      )
+      requireThat(
+        Number.isSafeInteger(offset) && offset >= 0 && offset <= 1000000,
+        'Check the activity page.',
+        400,
+      )
+      const prove = owner !== payer || !!proof
+      if (prove) verify(intent, proof, origin, payer, pending)
+      const items = store.activity(payer, offset, 31)
+      return response(
+        { items: items.slice(0, 30), hasMore: items.length > 30 },
+        prove ? payer : null,
+      )
     }
     const seller = store.owner(id, token)
     if (

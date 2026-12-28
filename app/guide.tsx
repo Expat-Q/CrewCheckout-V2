@@ -1,5 +1,6 @@
 import { DeviceCheck, SetupSteps } from './wallet-check'
 import { CopyButton } from './ui'
+import { isMainnet } from './core'
 import { deliveryMode } from './invites'
 
 function ResumeLink() {
@@ -37,12 +38,9 @@ export function Setup({ payer, live }: { payer: boolean; live: boolean }) {
     <div className="setupBox">
       {live && <DeviceCheck />}
       {payer && live && <ResumeLink />}
-      {live && <SetupSteps payer={payer} />}
-      <p>
-        {payer
-          ? 'Each person uses their own wallet. Joining proves ownership. Return to the same invite when signing starts.'
-          : 'Verify your receiving wallet to issue orders. Keep your seller link private.'}
-      </p>
+      {live && (
+        <SetupSteps payer={payer} mode={isMainnet ? 'mainnet' : 'testnet'} />
+      )}
     </div>
   )
 }

@@ -2,7 +2,8 @@
 // The local pilot has one Node process. Restarting it invalidates outstanding
 // challenges. A multi-process deployment needs a shared consume-once store.
 import { createHash, randomBytes } from 'node:crypto'
-import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk'
+import { Keypair, StrKey } from '@stellar/stellar-sdk'
+import { getNetwork } from './network.mjs'
 
 const localPending = new Map()
 const actions = {
@@ -13,6 +14,7 @@ const actions = {
   recover: 'Recover my merchant order',
   unlock: 'Unlock my merchant dashboard',
   history: 'View my merchant orders',
+  activity: 'View my payment activity',
   join: 'Join a group payment',
   leave: 'Leave this group payment before signing',
   retry: 'Start a new payment attempt',
@@ -93,8 +95,10 @@ function context(intent) {
     if (intent.merchant) lines.push('Recipient ' + display(intent.merchant))
     if (intent.amount)
       lines.push('Share ' + display(intent.amount) + ' test USDC')
-    if (intent.asset === 'XLM')
-      lines.push('Maximum spend ' + display(intent.cap) + ' XLM')
+    if (intent.asset && intent.asset !== 'USDC')
+      lines.push(
+        'Maximum spend ' + display(intent.cap) + ' ' + display(intent.asset),
+      )
     else lines.push('Pay directly in test USDC')
     if (intent.feePayer === true)
       lines.push(
@@ -124,14 +128,16 @@ export function challenge(intent, signer, origin, pending = localPending) {
   )
   const nonce = randomBytes(24).toString('base64url')
   const expires = now + 120000
+  const network = getNetwork()
   const message = [
-    'CrewCheckout / Stellar testnet',
+    'CrewCheckout / ' +
+      (network.isMainnet ? 'Stellar Mainnet' : 'Stellar testnet'),
     origin,
     actions[intent.action],
     'Wallet verification only. No funds will move.',
     ...context(intent),
     'Wallet ' + signer,
-    'Network ' + Networks.TESTNET,
+    'Network ' + network.passphrase,
     'Expires ' + new Date(expires).toISOString(),
     'Nonce ' + nonce,
     'Request ' + fingerprintValue,

@@ -1003,7 +1003,9 @@ export default function Room({
             <div className="receiptNext">
               {contribution?.spent && (
                 <strong className="personalTotal">
-                  You paid {contribution.spent} {contribution.asset}
+                  Debited from your wallet: {contribution.spent}{' '}
+                  {contribution.asset}
+                  {contribution.asset === 'XLM' ? ' (0 USDC debited)' : ''}
                 </strong>
               )}
               <b>
@@ -1017,9 +1019,13 @@ export default function Room({
                 <p>
                   {contribution?.spent && (
                     <>
-                      Your share · {money(contribution.amount)} USDC
+                      Delivered to seller · {money(contribution.amount)} USDC
                       {contribution.asset === 'XLM'
-                        ? ' · Spending limit: ' + contribution.cap + ' XLM'
+                        ? ' (converted from ' +
+                          contribution.spent +
+                          ' XLM · limit ' +
+                          contribution.cap +
+                          ' XLM)'
                         : ''}
                       .{' '}
                       {receiptIndex === 0 && v.fee
@@ -1030,12 +1036,23 @@ export default function Room({
                   {demo ? 'No transaction was submitted. ' : ''}
                   {v.delivered
                     ? admin
-                      ? 'Delivery recorded. You can find this receipt in My orders.'
+                      ? 'Delivery recorded. You can find this receipt in Payments.'
                       : 'The merchant marked this order as delivered.'
                     : admin
                       ? 'Deliver the order once. Mark it delivered below after handoff.'
                       : 'Contact the merchant about delivery and keep this reference.'}
                 </p>
+                {!demo &&
+                  contribution?.asset &&
+                  contribution.asset !== 'USDC' && (
+                    <small>
+                      Note: Varial’s Activity tab may show the delivered{' '}
+                      {money(contribution.amount)} USDC instead of your{' '}
+                      {contribution.spent} {contribution.asset} spend. Check
+                      your {contribution.asset} balance or the Stellar Explorer
+                      link to verify.
+                    </small>
+                  )}
               </div>
               {v.confirmedAt && (
                 <small>
@@ -1886,6 +1903,31 @@ export default function Room({
                       this transaction until the deadline, even if collection
                       stops.
                     </p>
+                    {!demo &&
+                      (shares.length > 1 ||
+                        (mine.asset && mine.asset !== 'USDC')) && (
+                        <div className="box" role="note">
+                          <b>What you’ll see in Varial</b>
+                          <p>
+                            {shares.length > 1
+                              ? 'Varial lists every group member’s operation in this shared transaction. Scroll to your wallet (' +
+                                short(mine.address || addr) +
+                                ') — other wallets’ operations cannot debit your account. '
+                              : ''}
+                            {mine.asset && mine.asset !== 'USDC'
+                              ? 'Only ' +
+                                mine.asset +
+                                ' (up to ' +
+                                mine.cap +
+                                ' ' +
+                                mine.asset +
+                                ') leaves your wallet; Varial may display the ' +
+                                money(mine.amount) +
+                                ' USDC delivered to the seller.'
+                              : ''}
+                          </p>
+                        </div>
+                      )}
                     {!demo && addr && addr !== mine.address && (
                       <div role="alert">
                         Switch to your original wallet in Varial and reconnect.

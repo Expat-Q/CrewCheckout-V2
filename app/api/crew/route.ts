@@ -1,4 +1,4 @@
-import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
+import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
 import { after } from 'next/server.js'
 import {
   environment,
@@ -10,9 +10,11 @@ import { createStore } from '../../../service/store.mjs'
 import * as stellar from '../../../service/stellar.mjs'
 
 import { createGateway, limits } from '../../../service/gateway.mjs'
+import { getNetwork, runWithNetwork } from '../../../service/network.mjs'
 export const maxDuration = 120
 export const runtime = 'nodejs'
-let gateway: ReturnType<typeof createGateway> | undefined
+const gateways: Record<string, ReturnType<typeof createGateway> | undefined> =
+  {}
 function respond(body: unknown, status = 200) {
   return Response.json(body, {
     status,
@@ -48,7 +50,11 @@ async function readBody(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!canUseTestnet()) return unavailable()
+  if (!canUsePayments()) return unavailable()
+  return runWithNetwork(req, () => handleCrew(req))
+}
+
+async function handleCrew(req: Request) {
   const origin = req.headers.get('origin'),
     site = req.headers.get('sec-fetch-site')
   if (
@@ -97,8 +103,9 @@ export async function POST(req: Request) {
         }
       }
     } else {
-      gateway ??= createGateway(createStore(stellar))
-      result = await gateway(data, origin, cookie)
+      const netId = getNetwork().id
+      gateways[netId] ??= createGateway(createStore(stellar))
+      result = await gateways[netId]!(data, origin, cookie)
     }
     if (!result) throw Error('Missing checkout response')
     const reply = respond(result.body)

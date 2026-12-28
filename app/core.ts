@@ -1,4 +1,12 @@
 import { checkConsent } from './consent'
+import {
+  clearPasskeySession,
+  getActivePasskeyAddress,
+  getPasskeyWalletApi,
+  isPasskeyActive,
+  registerPasskey,
+  unlockPasskey,
+} from './passkey-wallet'
 export type Share = {
   needsChange?: boolean
   spent?: string
@@ -8,7 +16,9 @@ export type Share = {
   name: string
   amount: string
   address?: string
-  asset?: 'USDC' | 'XLM'
+  asset?: string
+  assetIssuer?: string
+  path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>
   cap?: string
   signed?: boolean
 }
@@ -48,8 +58,38 @@ export type View = {
   message?: string
   invites?: string[]
 }
-export const issuer = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
-export const net = 'Test SDF Network ; September 2015'
+export type ClientNetwork = {
+  id: string
+  isMainnet: boolean
+  live: boolean
+  label: string
+  shortLabel: string
+  assetLabel: string
+  passphrase: string
+  usdcIssuer: string
+  eurcIssuer: string
+  explorerTxBase: string
+  allowFriendbot: boolean
+}
+export let issuer = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
+export let eurcIssuer =
+  'GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO'
+export let net = 'Test SDF Network ; September 2015'
+export let networkLabel = 'Stellar Testnet'
+export let isMainnet = false
+export let allowFriendbot = true
+export let explorerTxBase = 'https://stellar.expert/explorer/testnet/tx/'
+
+export function configureNetwork(cfg?: ClientNetwork) {
+  if (!cfg) return
+  issuer = cfg.usdcIssuer
+  eurcIssuer = cfg.eurcIssuer
+  net = cfg.passphrase
+  networkLabel = cfg.label
+  isMainnet = cfg.isMainnet
+  allowFriendbot = cfg.allowFriendbot
+  explorerTxBase = cfg.explorerTxBase
+}
 export function units(s: string) {
   if (!/^(0|[1-9]\d{0,11})(\.\d{1,7})?$/.test(s)) return 0n
   const [w, f = ''] = s.split('.')
@@ -103,10 +143,14 @@ function retryDelay(response: Response) {
   return response.status === 429 ? 60000 : 0
 }
 
+export function networkHeaders(): Record<string, string> {
+  return isMainnet ? { 'x-crew-network': 'mainnet' } : {}
+}
+
 export async function call(action: string, payload: object) {
   const r = await fetch('/api/crew', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...networkHeaders() },
     body: JSON.stringify({ action, ...payload }),
     signal: AbortSignal.timeout(45000),
   }).catch(() => {
@@ -157,10 +201,19 @@ export function wallet(request = false) {
   return walletPrompt(readWallet(request), request ? 60 : 12)
 }
 async function readWallet(request: boolean) {
+  if (isPasskeyActive()) {
+    const address = getActivePasskeyAddress()
+    return {
+      address,
+      api: getPasskeyWalletApi(net) as unknown as typeof import('@stellar/varial-sdk'),
+    }
+  }
   const api = await import('@stellar/varial-sdk')
   if (!(await api.isConnected()).isConnected)
     throw Error(
-      'Varial (formerly Freighter) is unavailable. Enable the extension and select Stellar Testnet.',
+      'Varial (formerly Freighter) is unavailable. Enable the extension and select ' +
+        networkLabel +
+        '.',
     )
   const { address, error } = request
     ? await api.requestAccess()
@@ -168,8 +221,21 @@ async function readWallet(request: boolean) {
   if (!address || error)
     throw Error('Wallet access was declined. Please reconnect.')
   if ((await api.getNetwork()).networkPassphrase !== net)
-    throw Error('Switch Varial to Stellar Testnet and reconnect.')
+    throw Error('Switch Varial to ' + networkLabel + ' and reconnect.')
   return { address, api }
+}
+
+export async function connectPasskeyWallet(
+  mode: 'create' | 'unlock',
+  label?: string,
+) {
+  const address =
+    mode === 'create' ? await registerPasskey(label) : await unlockPasskey()
+  return address
+}
+
+export function lockPasskeyWallet() {
+  clearPasskeySession()
 }
 export async function approve(v: View, expected: string) {
   const sdk = await import('@stellar/stellar-sdk/base')
@@ -209,7 +275,7 @@ export async function approve(v: View, expected: string) {
     v.maxTime <= now ||
     v.maxTime > Math.min(v.expires, now + 300) ||
     tx.operations.length !== v.shares.length ||
-    Number(tx.fee) !== 100 * v.shares.length ||
+    Number(tx.fee) !== (v.fee ? Number(v.fee) : 100 * v.shares.length) ||
     v.shares.reduce((a, s) => a + units(s.amount), 0n) !== units(v.total)
   )
     reject()
@@ -226,14 +292,20 @@ export async function approve(v: View, expected: string) {
       )
         reject()
     } else if (op.type === 'pathPaymentStrictReceive') {
+      const expectedIssuer =
+        s.assetIssuer || (s.asset === 'EURC' ? eurcIssuer : '')
+      const sendOk =
+        s.asset === 'XLM'
+          ? op.sendAsset.isNative() && op.path.length === 0
+          : op.sendAsset.code === s.asset &&
+            op.sendAsset.issuer === expectedIssuer &&
+            op.path.length <= 5
       if (
-        s.asset !== 'XLM' ||
+        !sendOk ||
         op.destination !== v.merchant ||
         op.destAsset.code !== 'USDC' ||
         op.destAsset.issuer !== issuer ||
         units(op.destAmount) !== units(s.amount) ||
-        !op.sendAsset.isNative() ||
-        op.path.length ||
         units(op.sendMax) !== units(s.cap || '')
       )
         reject()

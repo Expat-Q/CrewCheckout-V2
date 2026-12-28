@@ -1,4 +1,4 @@
-import { canUseTestnet, unavailable } from '../../../service/deployment.mjs'
+import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
 import { environment, health } from '../../../postgres/runtime.mjs'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  if (!canUseTestnet()) return unavailable()
+  if (!canUsePayments()) return unavailable()
   let ready = false
   try {
     const env = environment()
