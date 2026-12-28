@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk'
-import { getNetwork } from '../service/network.mjs'
+import { getNetwork, resolveRequestNetwork } from '../service/network.mjs'
 import {
   canUseMainnet,
   canUsePayments,
@@ -49,6 +49,32 @@ test('Mainnet config uses Circle Mainnet USDC, disables Friendbot, and stays loc
   assert.equal(live.horizonUrl, 'https://stellar-mainnet.example.com')
   assert.equal(canUseMainnet(liveEnv), true)
   assert.equal(canUsePayments(liveEnv), true)
+
+  const dualVercel = {
+    VERCEL: '1',
+    CREW_ENVIRONMENT: 'dual',
+    CREW_MAINNET_LIVE: '1',
+  }
+  assert.equal(canUseTestnet(dualVercel), true)
+  assert.equal(canUseMainnet(dualVercel), true)
+  assert.equal(
+    resolveRequestNetwork(
+      { url: 'https://crew-checkout.vercel.app/api/orders', headers: new Headers({ 'x-crew-network': 'mainnet' }) },
+      dualVercel,
+    ),
+    'mainnet',
+  )
+  assert.equal(
+    resolveRequestNetwork(
+      { url: 'https://crew-checkout.vercel.app/api/orders', headers: new Headers() },
+      dualVercel,
+    ),
+    'testnet',
+  )
+  assert.equal(
+    canUseMainnet({ VERCEL: '1', CREW_ENVIRONMENT: 'dual' }),
+    false,
+  )
 })
 
 test('Mainnet build and preflight propagate dynamic surge fee_stats end-to-end', async () => {

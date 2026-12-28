@@ -30,7 +30,8 @@ export function resolveRequestNetwork(req, env = process.env) {
   if (env.CREW_ENVIRONMENT === 'sandbox') return 'testnet'
   if (env.CREW_ENVIRONMENT === 'mainnet') return 'mainnet'
   const dualAllowed =
-    env.CREW_MAINNET_LIVE === '1' && !env.VERCEL && !env.DATABASE_URL
+    env.CREW_MAINNET_LIVE === '1' &&
+    (env.CREW_ENVIRONMENT === 'dual' || (!env.VERCEL && !env.DATABASE_URL))
   if (!dualAllowed) return 'testnet'
   const header = req?.headers?.get?.('x-crew-network')
   const query = (() => {

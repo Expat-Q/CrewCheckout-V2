@@ -1,10 +1,10 @@
 // Deployment role comes from the server alone.
-// Mainnet remains locked until CREW_ENVIRONMENT=mainnet AND CREW_MAINNET_LIVE=1.
+// Mainnet remains locked until (CREW_ENVIRONMENT=mainnet or dual) AND CREW_MAINNET_LIVE=1.
 export function canUseTestnet(
   env = typeof process === 'undefined' ? {} : process.env,
 ) {
   if (env.CREW_ENVIRONMENT !== undefined)
-    return env.CREW_ENVIRONMENT === 'sandbox'
+    return env.CREW_ENVIRONMENT === 'sandbox' || env.CREW_ENVIRONMENT === 'dual'
   // Local, disposable SQLite development only.
   return !env.VERCEL && !env.DATABASE_URL
 }
@@ -13,7 +13,8 @@ export function canUseMainnet(
   env = typeof process === 'undefined' ? {} : process.env,
 ) {
   if (env.CREW_MAINNET_LIVE !== '1') return false
-  if (env.CREW_ENVIRONMENT === 'mainnet') return true
+  if (env.CREW_ENVIRONMENT === 'mainnet' || env.CREW_ENVIRONMENT === 'dual')
+    return true
   return env.CREW_ENVIRONMENT === undefined && !env.VERCEL && !env.DATABASE_URL
 }
 
