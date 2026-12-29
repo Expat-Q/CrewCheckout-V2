@@ -1,209 +1,277 @@
 # CrewCheckout
 
-### One checkout. Multiple wallets. One complete payment.
+### One order. Everyone pays.
 
-**Live App:** [crew-checkout.vercel.app](https://crew-checkout.vercel.app) · **X:** [@crewcheckout](https://x.com/crewcheckout) · **Demo Video:** [Watch on X](https://x.com/crewcheckout/status/2137673386616603045?s=20)
+*Split the payment before anyone pays upfront.*
 
-**CrewCheckout** is a non-custodial group payment platform built on **Stellar**. A merchant sends **one payment link**. Customers either pay in full or split the bill across up to five independent wallets—using **USDC, XLM, or any Stellar token they hold**—and the merchant receives **100% of the order in USDC inside a single atomic transaction**.
+CrewCheckout is a non-custodial group checkout platform built on Stellar. A merchant sends one payment link, up to five friends split the total from separate wallets using supported Stellar assets, and the merchant receives one complete USDC settlement in a single atomic transaction.
 
-No one fronts the full cost. No one chases friends for reimbursements. No merchant ever gets stuck with a half-paid booking.
+[Live App](https://crew-checkout.vercel.app) · [Try Wallet-Free Demo](https://crew-checkout.vercel.app/#demo/2) · [Watch Demo Video](https://x.com/crewcheckout/status/2137673386616603045?s=20) · [X (@crewcheckout)](https://x.com/crewcheckout) · [Verify Stellar Testnet Tx](https://stellar.expert/explorer/testnet/tx/182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0)
 
-![CrewCheckout Landing Page](docs/screenshots/landing-hero.png)
+![CrewCheckout Landing Page — Weekend in Lagos 300 USDC Split](docs/screenshots/landing-hero.png)
+
+---
+
+## The Story
+
+**Nobody should have to pay for an entire group just because checkout only accepts one payer.**
+
+You're planning a weekend in Lagos with two friends.
+
+The apartment costs $300. Everyone has agreed to contribute $100. You have your $100. Your friends have theirs. Everyone is ready to pay. The host needs the full $300 to confirm the reservation.
+
+So why does someone still need to have $300 in their wallet?
+
+Someone ends up collecting everyone's money, covering the gap, or paying upfront and spending the next week chasing reimbursements.
+
+**Now imagine you're the apartment owner.**
+
+Two guests send their $100 transfers. The third hasn't paid. Do you confirm the booking? Hold the calendar and turn away other guests? Refund the first two people manually? What started as a simple reservation has turned into a payment reconciliation headache.
 
 ---
 
 ## The Problem
 
-Group purchases happen everywhere—three friends booking a weekend shortlet, a crew buying concert tickets, teammates splitting a travel reservation, or customers sharing a high-ticket service. Yet checkout is still built for a single payer:
+Checkout was built for individuals, not groups. When several people buy something together, three friction points show up immediately:
 
-1. **The Fronting Trap:** One friend pays the entire \$300 upfront and spends the next week chasing reimbursements and absorbing FX or conversion losses.
-2. **The Half-Paid Booking Dilemma:** If a merchant accepts separate transfers from each person and two friends pay while the third disappears, the merchant is stuck holding inventory or issuing manual refunds.
-3. **Crypto UX Friction:** Even when groups use crypto, forcing everyday merchants and friends to install browser extensions, write down seed phrases, pre-swap tokens on a DEX, and coordinate wallet addresses kills completion rates before checkout even starts.
-
----
-
-## The Solution
-
-**CrewCheckout turns a multi-person purchase into one all-or-nothing settlement decision.**
-
-- A merchant enters what they are selling and the USDC total, then shares **one private checkout link**.
-- The buyer chooses **Pay in full** or **Split with friends** (2–5 people, equal or custom shares) and shares each friend's private invitation link or QR code.
-- Each friend connects a wallet, picks the Stellar asset they want to pay with, and signs **their exact share** of the same transaction.
-- Stellar executes every debit and delivers **100% of the USDC total to the merchant in one atomic transaction**—or nothing moves at all.
-
-![Choose Your Environment](docs/screenshots/network-chooser.png)
+1. **Someone has to front the full bill.** One buyer absorbs the upfront cost, carries the cash-flow burden, and chases friends afterward.
+2. **Merchants face partial, incomplete transfers.** Accepting separate payments leaves sellers stuck with half-paid bookings and manual refund overhead.
+3. **Friends hold different digital assets.** Asking every participant to leave checkout, manually swap tokens on an exchange, and return before a booking expires causes groups to stall or abandon the purchase.
 
 ---
 
-## Why Stellar? (Built for Atomic Group Settlement)
+## Introducing CrewCheckout
 
-Most blockchains would force a product like this to deploy a custom escrow smart contract, pool user funds temporarily, and introduce contract custody risk and high gas fees.
+**Most bill-splitting apps help you recover money you've already spent. CrewCheckout lets you split the payment before anyone spends it.**
 
-**Stellar makes CrewCheckout possible at the protocol layer—with zero escrow and zero smart contracts:**
+- A **merchant** creates one order in USDC and shares a single private checkout link.
+- A **group leader** opens the link, chooses to pay alone or split the cost across 2–5 people (equal or custom shares), and sends each friend their own private invitation.
+- Each **participant** opens their link, reviews the merchant and their exact share, selects a supported Stellar asset with available liquidity, and joins.
+- Once everyone is ready, every participant approves the same frozen Stellar transaction. When all signatures are collected and the network confirms the transaction, the merchant receives the full USDC total.
 
-![Built on Stellar](docs/screenshots/landing-stellar.png)
+If a participant declines to sign, lacks funds, or the deadline passes, no payment contributions settle—although Stellar network fees may still apply if a submitted transaction fails on-ledger. Merchants remain responsible for inventory, delivery, cancellations, and refunds; CrewCheckout verifies settlement and tracks delivery handoff without holding funds or automatically reserving external inventory.
 
-| What Group Checkout Needs | How Stellar Enforces It Natively |
+### How CrewCheckout Compares
+
+Expense trackers (such as Splitwise) settle balances *after* one person pays. Individual payment links split orders into separate transfers that can leave a merchant half-paid. Pooled split wallets require an intermediary collection account. CrewCheckout coordinates direct, multi-source atomic settlement on Stellar:
+
+| Capability | Traditional reimbursement | Separate transfers | CrewCheckout |
+| --- | --- | --- | --- |
+| Group contributes before checkout | Usually no | Possible | Yes |
+| Someone must front the entire purchase | Usually | No | No |
+| Merchant receives one complete settlement | Yes | No | Yes |
+| Merchant reconciles multiple payments | No | Yes | No |
+| Contributions settle together | No | No | Yes |
+| Different supported assets | Depends | Depends | Yes |
+| Automatic prevention of partial group settlement | No | No | Yes |
+
+---
+
+## See It Working
+
+You can experience CrewCheckout without installing a wallet, creating an account, or cloning the repository.
+
+[![Watch the CrewCheckout Walkthrough Video](docs/screenshots/interactive-demo.png)](https://x.com/crewcheckout/status/2137673386616603045?s=20)
+*Click the preview above to watch the walkthrough video on X.*
+
+- **[Try the Wallet-Free Interactive Demo](https://crew-checkout.vercel.app/#demo/2):** Walk through all four stages—**Order → Join → Sign → Paid**—switching between Merchant, Group Leader, and both Payers on one screen with simulated balances.
+- **[Open the Stellar Testnet Sandbox](https://crew-checkout.vercel.app/sandbox):** Create a live Testnet order using free test XLM and test USDC (assets with no real monetary value) via a Passkey wallet or the Varial browser extension.
+
+---
+
+## Proof That It Works
+
+CrewCheckout's settlement logic has been verified directly on **Stellar Testnet** (recorded test transactions, not production mainnet payments).
+
+### Two wallets. Two assets. One payment.
+
+| Participant | Payment |
+| --- | ---: |
+| Ada | 4 test USDC |
+| Tobi | 3.7937724 test XLM → 6 test USDC *(4 XLM limit)* |
+| **Merchant receives** | **10 test USDC** |
+
+- **Verified Testnet Settlement (Ledger `6,494,720`, Fee `200 stroops`):**  
+  [`182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0`](https://stellar.expert/explorer/testnet/tx/182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0)
+- **Archived Mixed-Asset Settlement (Ledger `6,399,099`, locally verifiable via `node scripts/proof.mjs --live`):**  
+  [`c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4`](https://stellar.expert/explorer/testnet/tx/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4) — Ada paid 4 test USDC; Tobi spent 2.8825897 test XLM for 6 test USDC.
+- **Verified Atomic Failure Rollback (`op_over_sendmax`):**  
+  [`6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0`](https://stellar.expert/explorer/testnet/tx/6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0) — When one participant's conversion exceeded their approved `sendMax` ceiling, the entire transaction rolled back atomically: the merchant received `0` and the first buyer kept their full balance. Only the Stellar network fee applied.
+
+---
+
+## How It Works
+
+Every role sees only the controls and information needed for its step. **Joining** proves wallet ownership and reserves your spot in the split—no funds move. **Signing** authorizes the frozen Stellar transaction once everyone has joined.
+
+### 1. Merchant
+1. Connect Varial or create a Passkey wallet.
+2. Enter what you are selling, the USDC total, and the expiry window.
+3. Generate and share one private checkout link with your customer.
+4. Wait for verified on-chain settlement, then record delivery.
+
+### 2. Group Leader
+1. Open the merchant's link and choose **Pay in full** or **Split with friends**.
+2. Assign equal or custom shares (2–5 people) and indicate whether you are paying too.
+3. Share each friend's individual private link or QR code.
+4. Once everyone has joined, click **Start signing** (available directly on your payment screen if you are also paying).
+
+![Group Leader Split & Private Invitations](docs/screenshots/group-split-invites.png)
+
+### 3. Participant
+1. Open your private invitation and review the merchant, order total, and your share.
+2. Choose a supported payment asset (USDC, XLM, or another supported Stellar asset with available liquidity) and set your spending limit if converting.
+3. Connect your wallet and **Join checkout** (no funds move yet).
+4. When signing opens, review the exact transaction details, approve with your wallet, and receive your personal receipt.
+
+![Participant Checkout Paying in XLM](docs/screenshots/participant-checkout-xlm.png)
+
+![Ready for Signatures — Start Signing](docs/screenshots/group-ready-to-sign.png)
+
+![Merchant Payment Received & Delivery Control](docs/screenshots/merchant-payment-received.png)
+
+![Buyer Payment Confirmed & Receipt](docs/screenshots/buyer-receipt-confirmed.png)
+
+---
+
+## Real-World Use Cases
+
+CrewCheckout is best suited for coordinated purchases where a group agrees on a booking together and a merchant needs one complete settlement. *(These are target commercial use cases, not existing merchant integrations.)*
+
+| Use Case | Example |
 | --- | --- |
-| **True non-custodial control** | Each operation in the transaction has its own independent source account. Every buyer signs only their own debit on one frozen transaction envelope. |
-| **All-or-nothing settlement** | All 1–5 operations execute inside **one classic Stellar transaction**. If even one participant refuses to sign or lacks funds, the entire transaction fails atomically—nobody is left out of pocket. |
-| **Pay in XLM or any token, settle in USDC** | Stellar's native **`pathPaymentStrictReceive`** uses the built-in DEX to convert a buyer's XLM or other held Stellar asset into the exact USDC share at settlement, protected by a strict `sendMax` spending ceiling. |
-| **Instant, affordable finality** | Classic Stellar operations confirm in **~5 seconds** for fractions of a cent, with every receipt independently verifiable on **Stellar Horizon**. |
-| **Global USDC & local rails** | Merchants settle directly in official **Circle USDC** on Stellar Mainnet and can connect to Stellar's global anchor ecosystem (such as MoneyGram Access and regional fiat rails) to cash out locally. |
+| **Shortlet apartments** | Three friends splitting a $300 weekend stay before confirmation |
+| **Group travel** | Friends contributing toward a shared tour or holiday package |
+| **Event ticketing** | A group booking VIP tables or multi-ticket passes together |
+| **Group purchases** | Multiple contributors buying a shared high-ticket item |
+| **Service bookings** | A team or family paying together for a shared experience |
+| **Restaurants** | Wallet-ready groups settling a shared pre-booked dining bill |
+
+---
+
+## Why Stellar?
+
+**CrewCheckout uses Stellar's native transaction capabilities to coordinate multiple independent contributions without requiring a temporary collection wallet or deployed smart contracts.**
+
+Instead of deploying custom escrow contracts on Soroban, CrewCheckout builds one classic Stellar transaction containing 1 to 5 operations—each with its own independent source account:
+
+- **Independent wallet authorization:** Ada, Tobi, and Zainab each sign the exact same frozen transaction hash from their own wallets. No signer can alter another person's amount or recipient.
+- **Atomic execution:** All operations succeed together or fail together in one ledger transaction.
+- **Native asset conversion (`pathPaymentStrictReceive`):** Stellar's built-in decentralized exchange converts XLM or other supported Stellar assets into exact USDC at settlement, bounded by each payer's `sendMax` spending limit.
+- **Bounded fees & time windows:** Transactions enforce strict `timeBounds` (up to 5 minutes once signing starts), dynamic fee checks, and independent receipt verification via **Stellar Horizon**.
+
+![Built on Stellar — Atomic Multi-Wallet Settlement](docs/screenshots/landing-stellar.png)
 
 ```mermaid
 flowchart LR
-  M["Merchant<br/>(Passkey or Varial)"] -->|"1. Create link"| APP["CrewCheckout"]
-  L["Group Leader"] -->|"2. Split & invite"| APP
-  P["1-5 Payers<br/>(USDC, XLM, or held tokens)"] <-->|"3. Sign frozen XDR"| APP
-  APP -->|"4. Submit 1 atomic tx"| STELLAR["Stellar Network<br/>(Mainnet or Testnet)"]
-  STELLAR -->|"5. Verified USDC settlement"| M
+  A["Ada (Wallet 1)<br/>Op 1: 100 USDC payment"] --> TX["One Classic Stellar Transaction<br/>(Frozen XDR · 3 Independent Signatures)"]
+  B["Tobi (Wallet 2)<br/>Op 2: XLM → 100 USDC<br/>(pathPaymentStrictReceive + sendMax)"] --> TX
+  C["Zainab (Wallet 3)<br/>Op 3: Supported Asset → 100 USDC<br/>(pathPaymentStrictReceive + sendMax)"] --> TX
+  TX -->|"Atomic Ledger Execution"| M["Merchant Wallet<br/>Receives 300 USDC"]
 ```
 
 ---
 
-## Why Every Feature Exists (Product & UX Philosophy)
+## Designed for Everyday Users
 
-Every screen in CrewCheckout was designed around one rule: **a non-technical user should understand and complete a payment in under two minutes without a tutorial.**
+Every feature is built around a specific point of friction in group payments, designed to make checkout achievable within two minutes once wallets are ready:
 
-### 1. Intentionally Simple for Both Merchants and Buyers
-We deliberately avoided enterprise dashboard bloat, multi-step registration forms, and confusing role-selection menus.
-- **Merchants** don't need to understand Stellar architecture, XDR envelopes, or trustlines to get paid. They connect a wallet, enter the item and USDC amount, and share one link.
-- **Buyers** enter directly from their private invitation link—never a generic dashboard—so the app already knows their role, their exact share, and the single next action required.
+- **Your friends shouldn't have to install an extension just to get started.** Browser extensions and seed phrases are a common source of onboarding friction. Built-in **Passkey wallets** let users on compatible devices create a non-custodial Stellar wallet in one tap, check balances, send withdrawals, and export their `S...` secret key anytime via the `#wallet` page—alongside full **Varial** desktop extension support.
+- **Your friends shouldn't have to manually swap tokens before joining.** Payers can select USDC, XLM, or other supported Stellar assets that have live conversion liquidity, see an upfront quote with a configurable `sendMax` buffer, and settle directly into USDC for the merchant.
+- **Nobody should have to guess what to do next.** Private invitations route each participant straight to their share without role-selection menus. A paying group leader can start signing directly from their own payment screen once everyone joins.
+- **Merchants need clear books, not raw blockchain hashes.** The merchant workspace provides server-computed confirmed USDC totals across all orders, delivery tracking, order search/archival/renewal, and a separate `#activity` view where buyers can verify their receipts.
 
-### 2. Why Passkey Embedded Wallets Exist (`#wallet`)
-Installing a browser extension and backing up a 24-word recovery phrase is the #1 reason real-world merchants and first-time buyers abandon crypto checkout.
-- **One-Tap Onboarding, Zero Custody:** Using **WebAuthn PRF + HKDF-SHA256**, CrewCheckout derives a deterministic Ed25519 Stellar `G...` keypair directly on the user's device. Private keys never touch our servers.
-- **Same Wallet Across Devices:** Signing in with the same synced Passkey unlocks the exact same Stellar `G...` address on any device.
-- **Full Control & Zero Lock-In:** Every Passkey user gets a dedicated **`#wallet`** page to inspect all token balances, copy/QR their address, send or withdraw (`USDC`, `XLM`, or any held token with an optional memo), view recent Horizon activity, and **export their `S...` secret key** to Varial or any external Stellar wallet at any time.
-- **Varial Support Preserved:** Power users who already use the **Varial** browser extension can connect it side-by-side from the same onboarding card.
-
-![Wallet Onboarding](docs/screenshots/wallet-onboarding-mainnet.png)
-
-### 3. Why Universal Token-to-USDC Checkout Exists
-Friends rarely all hold USDC in the exact amount needed. Forcing a buyer to leave checkout, visit a DEX, swap tokens, and come back breaks the group flow. With live quotes and `pathPaymentStrictReceive`, a buyer simply picks any supported asset in their wallet (e.g., XLM or EURC), sees their maximum spend upfront, and pays while the merchant still receives 100% USDC.
-
-### 4. Why Mainnet, Testnet Sandbox & Demo Are Strictly Separated
-- **Testnet Sandbox (`/sandbox`)** gives judges, developers, and first-time merchants a zero-risk environment with one-click Friendbot test XLM and test USDC.
-- **Stellar Mainnet (`/mainnet`)** uses official Circle USDC (`GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), dynamic Horizon `/fee_stats`, separate storage, and an explicit `CREW_MAINNET_LIVE=1` launch guard so test funds and real funds can never mix.
-- **Wallet-Free Interactive Demo (`/#demo/2`)** lets anyone walk through all four stages (**Order → Join → Sign → Paid**) in 60 seconds without connecting a wallet.
-
-![Wallet-Free Interactive Demo](docs/screenshots/interactive-demo.png)
-
-### 5. Why Crash-Safe Reconciliation & Buyer Activity Exist
-Real payments cannot break if someone closes their browser or a network request times out. CrewCheckout records a **durable submission claim** before broadcasting and reconciles pending transactions directly against **Stellar Horizon** before unlocking merchant delivery. Both merchants (`#orders`) and buyers (`#activity`) can verify settlement receipts independently on-chain.
+![Wallet Onboarding — Passkey & Varial](docs/screenshots/wallet-onboarding-mainnet.png)
 
 ---
 
-## How to Use CrewCheckout
+## Architecture and Trust Model
 
-You can test CrewCheckout on the **Live App** right away or run it locally on **Localhost**.
+CrewCheckout separates **off-chain coordination** from **on-chain settlement**:
 
-### Option A: Use the Live App
+- **What users control:** Private keys, wallet approvals, spending limits (`sendMax`), and transaction signatures. CrewCheckout never holds funds or private keys.
+- **What CrewCheckout coordinates:** Order terms, private invitation links, wallet ownership challenges, signature collection, Horizon submission, durable reconciliation, and merchant delivery records.
 
-1. **90-Second Wallet-Free Demo (No Wallet Needed)**
-   - Open the app and click **Try demo** (or visit `/#demo/2`).
-   - Follow the guided 4-step walkthrough (**Order → Join → Sign → Paid**) to see the Merchant, Group Leader, and Participant screens in action with zero setup.
-2. **Live Testnet Sandbox (Free Test Funds)**
-   - Click **Get started** → choose **Testnet Sandbox** (`/sandbox`).
-   - Create a **Passkey wallet** in one tap (or connect **Varial** on Stellar Testnet).
-   - Open the **Wallet** tab (`#wallet`) and click **Get free test XLM** (Friendbot) followed by **Enable USDC**.
-   - Create a payment link, split it, and settle a real Stellar Testnet transaction.
-3. **Stellar Mainnet (Real Circle USDC)**
-   - Click **Get started** → choose **Stellar Mainnet** (`/mainnet`).
-   - Sign in with your **Passkey wallet** (or connect **Varial** on Stellar Mainnet).
-   - Activate your Passkey wallet on Mainnet by sending **at least 1.5–2 XLM** to your `G...` address (via Copy or QR code on the `#wallet` page—covers Stellar's `1 XLM` base reserve, `0.5 XLM` USDC trustline reserve, and network fees), then click **Enable USDC**.
+```mermaid
+flowchart TD
+  U["Merchant, Group Leader & Payers<br/>(Next.js App · Passkey or Varial)"] --> API["Next.js API Layer<br/>(/api/crew, /setup, /readiness, /quote, /wallet-assets, /withdraw)"]
+  API --> ENG["Gateway & Order Engine<br/>(service/gateway.mjs · service/store.mjs · service/stellar.mjs)"]
+  ENG --> DB[("Persistence<br/>SQLite (local) · Neon PostgreSQL · Cloudflare D1")]
+  ENG --> HORIZON["Stellar Horizon<br/>(Submission & Authoritative Receipt Verification)"]
+  CRON["Background Recovery<br/>(Node Supervisor · /api/cron · Worker Scheduled)"] --> ENG
+```
+
+Deep-dive technical documentation (including WebAuthn PRF/HKDF derivation, schema design, and threat model):
+- [Architecture & Trust Boundaries](docs/ARCHITECTURE.md)
+- [Security Controls](docs/SECURITY.md)
+- [Vercel + Neon Deployment Guide](docs/VERCEL.md)
 
 ---
 
-### Option B: Run on Localhost
+## Reliability and Security
 
-#### Prerequisites
+CrewCheckout implements and tests specific safeguards across its payment lifecycle *(note: these are implemented engineering safeguards, not an independent third-party security audit)*:
+
+- **Durable pre-submission claims:** Before broadcasting to Horizon, the service persists a `pending` claim and clears raw signatures so crashes or timeouts never cause duplicate submissions.
+- **Authoritative Horizon verification:** Delivery stays blocked until Horizon confirms ledger inclusion, exact recipient, settlement asset, and amounts.
+- **Strict deadline enforcement:** Joining closes 90 seconds before order expiry (re-checked after async wallet readiness calls) so no participant can join after signing has become impossible.
+- **Sequence-drift recovery:** If an unrelated transaction consumes the fee payer's sequence number during signing, reconciliation verifies the superseding ledger transaction before safely releasing the source wallet lock; otherwise it fails closed.
+- **Wallet & Passkey protections:** Actions require signed single-use wallet challenges bound to origin, network, and intent. Passkey wallets require fresh biometric/PIN confirmation before signing any on-chain transaction and auto-lock after 15 minutes of inactivity.
+
+---
+
+## Current Status
+
+**Stellar Mainnet (`/mainnet`) is active on the hosted deployment (`CREW_MAINNET_LIVE=1`), while fresh local clones default to Testnet Sandbox (`CREW_MAINNET_LIVE=0`).** For risk-free testing and judging, use the **Testnet Sandbox** (`/sandbox`) or the **Wallet-Free Demo** (`/#demo/2`).
+
+| Feature | Implementation Status | Verification Status |
+| --- | --- | --- |
+| **Wallet-free demo (`/#demo/2`)** | Implemented (simulated) | Verified in browser (4-stage flow + receipts) |
+| **Stellar Testnet Sandbox (`/sandbox`)** | Implemented | Verified on live Stellar Testnet (`77` automated tests) |
+| **Multi-wallet atomic settlement** | Implemented (1–5 payers) | Verified on Stellar Testnet & automated tests |
+| **Passkey wallets (`#wallet`)** | Implemented (WebAuthn PRF) | Unit-tested derivation & browser UI; physical-device matrix pending |
+| **Varial extension integration** | Implemented (desktop) | Tested with SDK fixtures & local browser; physical multi-device trial pending |
+| **Multi-asset conversion** | Implemented (`USDC`, `XLM`, supported assets with liquidity) | Verified on Testnet (`USDC + XLM → USDC`) & unit tests |
+| **Merchant dashboard & summary** | Implemented (server-wide `BigInt` summary, cursor pagination) | Verified via automated tests |
+| **Payment & sequence-drift recovery** | Implemented (Node supervisor, `/api/cron`, Cloudflare Worker) | Verified via `tests/*.test.mjs` & `npm run test:edge` |
+| **Physical-device cross-wallet checkout** | Pending | Not yet verified across independent physical mobile/desktop devices |
+| **Stellar Mainnet (`/mainnet`)** | **Active on live app** (`CREW_MAINNET_LIVE=1`; `0` locally by default) | Official Circle USDC & dynamic `/fee_stats` configured; independent security review & physical multi-device rehearsal still pending |
+
+---
+
+## Getting Started
+
+### Requirements
 - **Node.js `>= 24.2.0`** and **npm `>= 11`**
+- Zero secrets or external databases required for local Testnet development (uses local SQLite by default).
 
-#### 1. Install dependencies
+### Run Locally (Testnet Sandbox)
+
 ```bash
 npm ci
-```
-
-#### 2. Start the server
-Run **Testnet Sandbox** (default—uses local SQLite, zero secrets required):
-```bash
 npm run dev
 ```
 
-Or run **both Testnet Sandbox and Stellar Mainnet** together on port `3000`:
-```bash
-# macOS / Linux
-CREW_MAINNET_LIVE=1 npm run dev
+Open **`http://localhost:3000`** — click **Try demo** for the wallet-free walkthrough, or visit **`http://localhost:3000/sandbox`** to test with Stellar Testnet wallets.
 
-# Windows PowerShell
-$env:CREW_MAINNET_LIVE = '1'; npm.cmd run dev -- -p 3000
-```
+<details>
+<summary><strong>Environment Variables, Tests & Production Build Commands</strong></summary>
 
-#### 3. Open in your browser
-- **Landing page:** `http://localhost:3000/`
-- **Environment chooser:** `http://localhost:3000/start`
-- **Testnet Sandbox:** `http://localhost:3000/sandbox`
-- **Stellar Mainnet:** `http://localhost:3000/mainnet`
-- **Wallet-free demo:** `http://localhost:3000/#demo/2`
+#### Environment Variables (Optional locally; copy `.env.example` for hosted setups)
 
-> **Production build & local pilot:** Run `npm run build && npm run pilot` to run the compiled build with the background Horizon reconciliation supervisor.
-
----
-
-### Step-by-Step Walkthrough (Merchant → Group Leader → Payers)
-
-1. **Merchant creates a link:** Connect Passkey or Varial → enter item name, USDC total, and expiry → copy or share the checkout link.
-2. **Group Leader splits the order:** Open the checkout link → pick **Pay in full** or **Split with friends** (2–5 people, equal or custom shares) → select whether you are paying too → send each friend only their private invite link or QR.
-
-   ![Group Leader Split & Private Invitations](docs/screenshots/group-split-invites.png)
-
-3. **Participants join with USDC, XLM, or any held token:** Each friend opens their private link, connects a wallet, selects their payment asset, and clicks **Join checkout** (no funds move yet).
-
-   ![Participant Checkout Paying in XLM](docs/screenshots/participant-checkout-xlm.png)
-
-4. **Atomic signing & settlement:** Once everyone joins, the group leader clicks **Start signing** (available directly on their own payment screen if participating). Every wallet reviews and signs the exact same frozen transaction envelope.
-
-   ![Ready for Signatures — Start Signing](docs/screenshots/group-ready-to-sign.png)
-
-   ![Participant Review & Sign Screen](docs/screenshots/participant-review-sign.png)
-
-5. **Merchant Settlement & Buyer Receipts:** Once all signatures arrive, CrewCheckout submits the transaction to Horizon and confirms settlement. The merchant sees verified USDC settlement before marking the order delivered, and every buyer receives their own verifiable receipt.
-
-   ![Merchant Payment Received & Delivery Control](docs/screenshots/merchant-payment-received.png)
-
-   ![Buyer Payment Confirmed & Receipt](docs/screenshots/buyer-receipt-confirmed.png)
-
----
-
-## Verified On-Chain Stellar Transactions
-
-CrewCheckout uses classic multi-source Stellar transactions (no Soroban contracts). Judges can independently verify our live Stellar Testnet settlements and atomic failure rollback directly on Stellar Expert or Horizon:
-
-| Proof Case | Stellar Testnet Transaction Hash | Outcome Verified On-Chain |
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| **2-Wallet Mixed Settlement (USDC + XLM → USDC)** | [`182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0`](https://stellar.expert/explorer/testnet/tx/182f8315e4edb3324421146ab8c7b0009da34efbdc8ed6238e52366161ce85d0) *(Ledger `6,494,720`)* | Merchant balance `0 → 10 test USDC`. Payer 1 paid `4 USDC`; Payer 2 spent `3.7937724 XLM` (within `4 XLM` limit) for `6 USDC`. Fee: `200 stroops`. |
-| **2-Wallet Mixed Settlement (Archived Proof)** | [`c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4`](https://stellar.expert/explorer/testnet/tx/c56a8dacb1272faaf8fac019422f0152058fc1bfdcc4c8c1f714feaef86757e4) *(Ledger `6,399,099`)* | Merchant balance `0 → 10 test USDC`. Payer 1 paid `4 USDC`; Payer 2 spent `2.8825897 XLM` for `6 USDC`. Verifiable locally via `node scripts/proof.mjs`. |
-| **Atomic Rollback Proof (`op_over_sendmax`)** | [`6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0`](https://stellar.expert/explorer/testnet/tx/6b832d01fab0114666ca6c3b4fd67ebad5049d4f48ab222ef9abc6037fa036a0) | Last conversion exceeded `sendMax` cap → entire transaction rolled back atomically. Merchant stayed at `0`; Payer 1 kept all funds. |
+| `PORT` | `3000` | Local HTTP port |
+| `CREW_ENVIRONMENT` | `sandbox` | Hosted deployment role (`sandbox`, `mainnet`, or `dual`) |
+| `CREW_MAINNET_LIVE` | `0` | Mainnet guard — keep `0` unless authorized for live Mainnet |
+| `DATABASE_URL` | *(SQLite)* | Neon PostgreSQL connection string for hosted deployments |
+| `CREW_ORDER_KEY` | *(dev key)* | 64-char hex installation key for order tokens & DB binding |
+| `CRON_SECRET` | *(unset)* | Bearer token for `/api/cron` reconciliation |
 
----
-
-## Current Status & Honest Disclosures
-
-- **Practice Demo (`/#demo/2`):** Fully simulated in the browser on one device so anyone can walk through all four stages without a wallet or funds. No transaction is submitted to Stellar in practice mode.
-- **Stellar Testnet Sandbox (`/sandbox`):** Live on Stellar Testnet with real multi-wallet atomic transactions, Passkey & Varial signing, and Horizon reconciliation (77 automated unit/integration tests passing).
-- **Stellar Mainnet (`/mainnet`):** Implemented with official Circle USDC (`GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), dynamic `/fee_stats`, per-network database isolation, and an explicit `CREW_MAINNET_LIVE=1` guard. Full multi-device physical hardware testing and sponsored reserves for 0-XLM Passkey onboarding are still in progress before open commercial launch.
-- **Passkey Browser Support:** Passkey embedded wallets rely on WebAuthn PRF (supported on modern Chrome, Edge, and Safari; browsers without PRF can connect via the Varial desktop extension).
-
----
-
-## Verification & Automated Tests
-
-CrewCheckout includes 77 automated tests covering multi-wallet atomic signatures, `pathPaymentStrictReceive` caps, tampered-term rejection, Passkey HKDF derivation, dual-network isolation, role privacy, durable submission claims, and Horizon reconciliation.
+#### Run Verification & Automated Tests (77 Tests)
 
 ```bash
-# TypeScript check
+# TypeScript type check
 npx tsc --noEmit
 
 # Full unit & integration test suite (macOS / Linux)
@@ -212,27 +280,31 @@ node --test tests/*.test.mjs wallet/*.test.mjs
 # Full unit & integration test suite (Windows PowerShell)
 node --test (Get-ChildItem tests\*.test.mjs, wallet\*.test.mjs | ForEach-Object { $_.FullName })
 
-# Verify archived Stellar Testnet settlement proofs against Horizon
+# Cloudflare Worker build & checkout regression suite
+npm run test:edge
+
+# Verify archived Stellar Testnet proofs against live Horizon
 node scripts/proof.mjs --live
+
+# Production build & local pilot with background reconciliation supervisor
+npm run build && npm run pilot
 ```
+
+</details>
 
 ---
 
-## Configuration & Deployment
+## Roadmap and Vision
 
-For hosted deployments (Vercel + Neon PostgreSQL or Cloudflare Worker fallback), copy [`.env.example`](.env.example) and configure isolated secrets per environment:
+*Checkout was built for individuals. We're rebuilding it for groups.*
 
-| Variable | Purpose |
-| --- | --- |
-| `CREW_ENVIRONMENT` | `sandbox` or `mainnet` (required on Vercel/PostgreSQL) |
-| `CREW_MAINNET_LIVE` | Set to `1` only when enabling live Mainnet routes |
-| `DATABASE_URL` | PostgreSQL connection string (defaults to local SQLite if omitted) |
-| `CREW_ORDER_KEY` | Secret key for order tokens and private sessions |
-| `CRON_SECRET` | Bearer secret for scheduled Horizon reconciliation & cleanup |
-| `STELLAR_HORIZON_URL` | Optional dedicated Horizon endpoint for production reliability |
+CrewCheckout starts as a hosted group payment link and evolves into drop-in group checkout infrastructure that merchants can embed into existing booking and commerce flows. Planned future work includes:
 
-### Deep-Dive Documentation
+- **Merchant APIs & Checkout SDK** for embedding group checkout directly into booking sites.
+- **Payment webhooks & notifications** so merchants are alerted immediately upon confirmed settlement or expiry.
+- **Additional Stellar wallet integrations** (e.g., Freighter, Lobstr) alongside Passkeys and Varial.
+- **Merchant reporting & accounting exports** (CSV summaries and downloadable tax-ready receipts).
+- **Expanded mobile checkout & sponsored reserve onboarding** to remove the initial XLM activation step for new Passkey merchants.
+- **Independent security review & physical-device pilot** prior to any Mainnet activation.
 
-- [Architecture & Trust Boundaries](docs/ARCHITECTURE.md)
-- [Security Controls](docs/SECURITY.md)
-- [Vercel + Neon Deployment Guide](docs/VERCEL.md)
+> **People already buy things together. It's time they could check out together.**
