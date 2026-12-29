@@ -125,6 +125,13 @@ export class DatabaseSync {
               .reverse()
               .map(({ id }) => match(db.crew, (r) => r.id === id)),
         }
+      case "select c.* from crew c join crew_orders m on c.id=m.id where m.merchant=? and m.terms!='purged'":
+        return {
+          all: (merchant) =>
+            db.orders
+              .filter((r) => r.merchant === merchant && r.terms !== 'purged')
+              .map(({ id }) => match(db.crew, (r) => r.id === id)),
+        }
       case "select c.* from crew c join crew_orders m on c.id=m.id where m.terms!='purged' order by m.rowid desc limit 200":
         return {
           all: () =>

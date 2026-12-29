@@ -545,10 +545,34 @@ async function confirmUnused(view) {
   if (
     !Number.isSafeInteger(snapshotLedger.value) ||
     snapshotLedger.value < ledger.sequence ||
-    source?.account_id !== tx.source ||
-    source.sequence !== before
+    source?.account_id !== tx.source
   )
     return null
+  if (source.sequence !== before) {
+    // Sequence advanced externally. Confirm via authoritative account tx history
+    // that a different ledger-confirmed transaction consumed tx.sequence.
+    try {
+      const records = (
+        await horizon(
+          '/accounts/' + tx.source + '/transactions?limit=20&order=desc',
+        )
+      )._embedded?.records
+      const consumedByOther =
+        Array.isArray(records) &&
+        records.find(
+          (r) =>
+            r.source_account === tx.source &&
+            r.source_account_sequence === tx.sequence &&
+            typeof r.hash === 'string' &&
+            r.hash !== view.hash &&
+            Number.isSafeInteger(r.ledger) &&
+            r.ledger > 0,
+        )
+      if (!consumedByOther) return null
+    } catch {
+      return null
+    }
+  }
   return {
     status: 'unpaid',
     hash: view.hash,

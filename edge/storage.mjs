@@ -79,20 +79,32 @@ export async function readOrders(db, intent) {
   }
   if (['history', 'recover', 'issue'].includes(action)) {
     if (typeof merchant !== 'string') return []
-    if (action === 'history')
+    if (action === 'history') {
+      const hasCursor =
+        Number.isSafeInteger(intent.cursor) && intent.cursor > 0
       return (
-        await sql(
-          db,
-          "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
-          net,
-          merchant,
-          Number.isSafeInteger(intent.offset) &&
-            intent.offset >= 0 &&
-            intent.offset <= 1000000
-            ? intent.offset
-            : 0,
+        await (hasCursor
+          ? sql(
+              db,
+              "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND rowid<? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31",
+              net,
+              merchant,
+              intent.cursor,
+            )
+          : sql(
+              db,
+              "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
+              net,
+              merchant,
+              Number.isSafeInteger(intent.offset) &&
+                intent.offset >= 0 &&
+                intent.offset <= 1000000
+                ? intent.offset
+                : 0,
+            )
         ).all()
       ).results.reverse()
+    }
     if (typeof reference !== 'string') return []
     const row = await sql(
       db,

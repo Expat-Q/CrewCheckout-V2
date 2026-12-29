@@ -273,19 +273,35 @@ function Welcome({
     </section>
   )
 }
+type MerchantSummary = {
+  confirmedCount: number
+  confirmedUsdc: string
+  awaitingConfirmation: number
+  needsReview: number
+  awaitingDelivery: number
+  activeLinks: number
+  expiringSoon: number
+  completed: number
+  updatedAt: number
+}
 function Overview({
   orders,
+  summary,
   more,
   view,
   busy,
 }: {
   orders: Order[]
+  summary?: MerchantSummary
   more: boolean
   view: (o: Order) => void
   busy: boolean
 }) {
   const paid = orders.filter((o) => o.status === 'settled' && !o.uncertain)
-  const total = paid.reduce((sum, o) => sum + units(o.total), 0n)
+  const total = summary
+    ? units(summary.confirmedUsdc)
+    : paid.reduce((sum, o) => sum + units(o.total), 0n)
+  const confirmedCount = summary ? summary.confirmedCount : paid.length
   const [whole, fraction = ''] = decimal(total).split('.')
   const groups = [
     {
@@ -337,9 +353,16 @@ function Overview({
             {fraction.padEnd(2, '0')} USDC
           </strong>
           <p>
-            {paid.length} confirmed ·{' '}
-            {more ? 'Latest ' + orders.length + ' orders' : 'All orders'}{' '}
+            {confirmedCount} confirmed ·{' '}
+            {summary
+              ? 'All orders'
+              : more
+                ? 'Latest ' + orders.length + ' orders'
+                : 'All orders'}{' '}
             including archived
+            {summary && summary.awaitingDelivery > 0
+              ? ' · ' + summary.awaitingDelivery + ' awaiting delivery'
+              : ''}
           </p>
         </section>
         <section>
@@ -425,6 +448,7 @@ function History({
     [invite, show] = useState<{ url: string; title: string; total: string }>()
   const visible = !!addr && listed === addr
   const [offset, page] = useState(0)
+  const [summary, setSummary] = useState<MerchantSummary>()
   const inFlight = useRef(false)
   const current = useRef(addr)
   current.current = addr
@@ -469,6 +493,7 @@ function History({
     if (current.current && current.current !== merchant) return
     owner(merchant)
     hasMore(!!result.hasMore)
+    if (result.summary) setSummary(result.summary)
     page(payload.offset + result.orders.length)
     set(
       (prev) =>
@@ -490,6 +515,7 @@ function History({
         if (active) {
           owner(addr)
           set(r.orders)
+          if (r.summary) setSummary(r.summary)
           page(r.orders.length)
           hasMore(!!r.hasMore)
         }
@@ -606,6 +632,7 @@ function History({
       {visible && overview && (
         <Overview
           orders={orders}
+          summary={summary}
           more={more}
           busy={busy}
           view={(o) => perform(() => act(o, 'view'))}

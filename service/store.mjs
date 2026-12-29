@@ -538,6 +538,61 @@ export function createStore(
         }
       })
   }
+  function summary(merchant) {
+    const rows = db
+      .prepare(
+        "SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.merchant=? AND m.terms!='purged'",
+      )
+      .all(wallet(merchant))
+    let confirmedStroops = 0n
+    let confirmedCount = 0
+    let awaitingConfirmation = 0
+    let needsReview = 0
+    let awaitingDelivery = 0
+    let activeLinks = 0
+    let expiringSoon = 0
+    let completed = 0
+    const ts = now()
+    for (const record of rows) {
+      const row = unpack(record)
+      expire(row)
+      const o = row.o
+      const uncertain = !!inFlight(o)
+      if (o.escalated) needsReview++
+      if (uncertain) {
+        awaitingConfirmation++
+      } else if (o.status === 'settled') {
+        confirmedCount++
+        try {
+          confirmedStroops += units(o.total)
+        } catch {}
+        if (o.delivered) completed++
+        else awaitingDelivery++
+      } else if (
+        ['allocating', 'open', 'signing'].includes(o.status) &&
+        (o.maxTime ?? o.expires) > ts
+      ) {
+        activeLinks++
+        if ((o.maxTime ?? o.expires) - ts <= 900) expiringSoon++
+      }
+    }
+    const whole = (confirmedStroops / 10_000_000n).toString()
+    const frac = (confirmedStroops % 10_000_000n)
+      .toString()
+      .padStart(7, '0')
+      .replace(/0+$/, '')
+    return {
+      confirmedCount,
+      confirmedUsdc: frac ? whole + '.' + frac : whole,
+      awaitingConfirmation,
+      needsReview,
+      awaitingDelivery,
+      activeLinks,
+      expiringSoon,
+      completed,
+      updatedAt: ts,
+    }
+  }
   function activity(payerAddress, offset = 0, limit = 30) {
     const payer = wallet(payerAddress)
     const rows = db
@@ -896,8 +951,8 @@ export function createStore(
     if (o.blocker?.owner === me) delete o.blocker
     delete s.needsChange
     check(
-      o.expires > now(),
-      'The checkout expired before readiness checks finished.',
+      o.expires - now() >= 90,
+      'Less than 90 seconds remain. Ask the seller to restart after expiry.',
       409,
     )
     // Legacy CLI fixtures only. Verified merchant orders always wait for the leader.
@@ -1278,5 +1333,13 @@ export function createStore(
       .get().count
     return { examined: due.length, errors, escalated }
   }
-  return { handle, owner, history, activity, sweep, close: () => db.close() }
+  return {
+    handle,
+    owner,
+    history,
+    summary,
+    activity,
+    sweep,
+    close: () => db.close(),
+  }
 }

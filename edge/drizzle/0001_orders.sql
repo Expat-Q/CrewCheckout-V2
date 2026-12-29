@@ -34,13 +34,13 @@ CREATE TABLE IF NOT EXISTS crew_claim (claim TEXT PRIMARY KEY, owner TEXT NOT NU
 --> statement-breakpoint
 CREATE TRIGGER IF NOT EXISTS crew_claim_insert AFTER INSERT ON crew_order
 BEGIN
- INSERT INTO crew_claim SELECT NEW.merchant || '/' || json_extract(value,'$.request'), NEW.id FROM json_each(NEW.payload,'$.requests');
+ INSERT INTO crew_claim SELECT NEW.network || '/' || NEW.merchant || '/' || json_extract(value,'$.request'), NEW.id FROM json_each(NEW.payload,'$.requests');
  INSERT INTO crew_claim SELECT json_extract(value,'$.hash'), NEW.id FROM json_each(NEW.payload,'$.archive') WHERE json_extract(value,'$.hash') IS NOT NULL;
  INSERT INTO crew_claim SELECT json_extract(NEW.payload,'$.crew[0].hash'), NEW.id WHERE json_extract(NEW.payload,'$.crew[0].hash') IS NOT NULL;
 END;
 --> statement-breakpoint
 CREATE TRIGGER IF NOT EXISTS crew_claim_update AFTER UPDATE ON crew_order
 BEGIN
- INSERT INTO crew_claim SELECT NEW.merchant || '/' || json_extract(value,'$.request'), NEW.id FROM json_each(NEW.payload,'$.requests') WHERE CAST(key AS INTEGER) >= json_array_length(OLD.payload,'$.requests');
+ INSERT INTO crew_claim SELECT NEW.network || '/' || NEW.merchant || '/' || json_extract(value,'$.request'), NEW.id FROM json_each(NEW.payload,'$.requests') WHERE CAST(key AS INTEGER) >= json_array_length(OLD.payload,'$.requests');
  INSERT INTO crew_claim SELECT json_extract(NEW.payload,'$.crew[0].hash'), NEW.id WHERE json_extract(NEW.payload,'$.crew[0].hash') IS NOT NULL AND json_extract(OLD.payload,'$.crew[0].hash') IS NULL;
 END;

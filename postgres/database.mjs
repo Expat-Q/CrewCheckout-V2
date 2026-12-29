@@ -42,13 +42,14 @@ export function database(url) {
   let ready
   async function install() {
     const { rows } = await pool.query(
-      "SELECT to_regclass('crew_schema_v2') IS NOT NULL AS v2, to_regclass('crew_schema_v1') IS NOT NULL AS v1",
+      "SELECT to_regclass('crew_schema_v3') IS NOT NULL AS v3, to_regclass('crew_schema_v1') IS NOT NULL AS v1",
     )
-    if (rows[0].v2) return
+    if (rows[0].v3) return
     if (rows[0].v1) {
-      // Idempotent v1 -> v2 upgrade adding per-network isolation on existing Neon DBs.
+      // Idempotent v1/v2 -> v3 upgrade: ensures identical columns, constraints,
+      // network-prefixed claim trigger, and migrated legacy claims as a fresh install.
       await pool.query(`
-        SELECT pg_advisory_xact_lock(720941452);
+        SELECT pg_advisory_xact_lock(720941453);
         ALTER TABLE crew_order ADD COLUMN IF NOT EXISTS network text NOT NULL DEFAULT 'testnet';
         ALTER TABLE crew_order DROP CONSTRAINT IF EXISTS crew_order_source_key;
         ALTER TABLE crew_order DROP CONSTRAINT IF EXISTS crew_order_merchant_ref_key;
@@ -57,8 +58,54 @@ export function database(url) {
         CREATE INDEX IF NOT EXISTS crew_due_net ON crew_order(network, due);
         CREATE INDEX IF NOT EXISTS crew_stale_net ON crew_order(network, stale);
         CREATE INDEX IF NOT EXISTS crew_history_net ON crew_order(network, merchant, rowid DESC);
+
+        -- Prefix legacy unprefixed merchant/request claims with their order's network.
+        INSERT INTO crew_claim(claim, owner)
+          SELECT o.network || '/' || c.claim, c.owner
+          FROM crew_claim c
+          JOIN crew_order o ON o.id = c.owner
+          WHERE c.claim LIKE 'G%/%'
+            AND c.claim NOT LIKE 'testnet/%'
+            AND c.claim NOT LIKE 'mainnet/%'
+        ON CONFLICT (claim) DO NOTHING;
+
+        DELETE FROM crew_claim
+          WHERE claim LIKE 'G%/%'
+            AND claim NOT LIKE 'testnet/%'
+            AND claim NOT LIKE 'mainnet/%';
+
+        CREATE OR REPLACE FUNCTION crew_claim_order() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE
+          journal json := NEW.payload::json;
+          previous json;
+          previous_count integer := 0;
+          payment text := journal #>> '{crew,0,hash}';
+        BEGIN
+          IF TG_OP = 'UPDATE' THEN
+            previous := OLD.payload::json;
+            previous_count := coalesce(json_array_length(previous -> 'requests'), 0);
+          ELSE
+            INSERT INTO crew_claim(claim, owner)
+              SELECT item ->> 'hash', NEW.id FROM json_array_elements(journal -> 'archive') AS item
+              WHERE item ->> 'hash' IS NOT NULL;
+          END IF;
+
+          INSERT INTO crew_claim(claim, owner)
+            SELECT NEW.network || '/' || NEW.merchant || '/' || (item ->> 'request'), NEW.id
+            FROM json_array_elements(journal -> 'requests') WITH ORDINALITY AS requests(item, position_no)
+            WHERE position_no > previous_count;
+
+          IF payment IS NOT NULL AND (previous #>> '{crew,0,hash}') IS NULL THEN
+            INSERT INTO crew_claim(claim, owner) VALUES(payment, NEW.id);
+          END IF;
+          RETURN NEW;
+        END;
+        $$;
+
         CREATE TABLE IF NOT EXISTS crew_schema_v2 (installed_at timestamptz PRIMARY KEY);
         INSERT INTO crew_schema_v2 SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v2);
+        CREATE TABLE IF NOT EXISTS crew_schema_v3 (installed_at timestamptz PRIMARY KEY);
+        INSERT INTO crew_schema_v3 SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v3);
       `)
       return
     }

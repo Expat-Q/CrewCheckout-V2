@@ -192,7 +192,7 @@ CrewCheckout uses classic multi-source Stellar transactions (no Soroban contract
 ## Current Status & Honest Disclosures
 
 - **Practice Demo (`/#demo/2`):** Fully simulated in the browser on one device so anyone can walk through all four stages without a wallet or funds. No transaction is submitted to Stellar in practice mode.
-- **Stellar Testnet Sandbox (`/sandbox`):** Live on Stellar Testnet with real multi-wallet atomic transactions, Passkey & Varial signing, and Horizon reconciliation (74 automated unit/integration tests passing).
+- **Stellar Testnet Sandbox (`/sandbox`):** Live on Stellar Testnet with real multi-wallet atomic transactions, Passkey & Varial signing, and Horizon reconciliation (77 automated unit/integration tests passing).
 - **Stellar Mainnet (`/mainnet`):** Implemented with official Circle USDC (`GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`), dynamic `/fee_stats`, per-network database isolation, and an explicit `CREW_MAINNET_LIVE=1` guard. Full multi-device physical hardware testing and sponsored reserves for 0-XLM Passkey onboarding are still in progress before open commercial launch.
 - **Passkey Browser Support:** Passkey embedded wallets rely on WebAuthn PRF (supported on modern Chrome, Edge, and Safari; browsers without PRF can connect via the Varial desktop extension).
 
@@ -200,7 +200,7 @@ CrewCheckout uses classic multi-source Stellar transactions (no Soroban contract
 
 ## Verification & Automated Tests
 
-CrewCheckout includes 74 automated tests covering multi-wallet atomic signatures, `pathPaymentStrictReceive` caps, tampered-term rejection, Passkey HKDF derivation, dual-network isolation, durable submission claims, and Horizon reconciliation.
+CrewCheckout includes 77 automated tests covering multi-wallet atomic signatures, `pathPaymentStrictReceive` caps, tampered-term rejection, Passkey HKDF derivation, dual-network isolation, role privacy, durable submission claims, and Horizon reconciliation.
 
 ```bash
 # TypeScript check

@@ -41,6 +41,7 @@ await build({
   outfile: file,
   inject: [resolve('edge/crypto.mjs')],
   alias: {
+    'node:async_hooks': resolve('edge/async-hooks.mjs'),
     'node:crypto': resolve('edge/crypto.mjs'),
     'node:sqlite': resolve('edge/database.mjs'),
   },
@@ -56,14 +57,14 @@ await build({
           loader: 'text',
           contents: html,
         }))
-        b.onLoad({ filter: /\/(service|prototype)\/.*\.mjs$/ }, ({ path }) => {
+        b.onLoad({ filter: /[\\/](service|prototype)[\\/].*\.mjs$/ }, ({ path }) => {
           let s = readFileSync(path, 'utf8').replaceAll(
             "'@stellar/stellar-sdk'",
             "'@stellar/stellar-sdk/base'",
           )
-          if (path.endsWith('/store.mjs'))
+          if (path.endsWith('/store.mjs') || path.endsWith('\\store.mjs'))
             s = s
-              .replace(/^import .*from 'node:(fs|path)'$/gm, '')
+              .replace(/^import .*from 'node:(fs|path)'\r?$/gm, '')
               .replace(
                 /function installationKey[\s\S]*?function saleDetails/,
                 "function installationKey(file){return Buffer.from(file.key,'hex')}\nfunction saleDetails",

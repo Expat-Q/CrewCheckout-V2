@@ -91,8 +91,14 @@ export function createGateway(
           400,
         )
         const orders = store.history(merchant, offset, 31)
+        const summary =
+          typeof store.summary === 'function' ? store.summary(merchant) : undefined
         return response(
-          { orders: orders.slice(0, 30), hasMore: orders.length > 30 },
+          {
+            orders: orders.slice(0, 30),
+            hasMore: orders.length > 30,
+            ...(summary ? { summary } : {}),
+          },
           prove ? merchant : null,
         )
       }

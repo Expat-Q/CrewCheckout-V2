@@ -82,3 +82,6 @@ INSERT INTO crew_schema_v1
 CREATE TABLE IF NOT EXISTS crew_schema_v2 (installed_at timestamptz PRIMARY KEY);
 INSERT INTO crew_schema_v2
   SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v2);
+CREATE TABLE IF NOT EXISTS crew_schema_v3 (installed_at timestamptz PRIMARY KEY);
+INSERT INTO crew_schema_v3
+  SELECT now() WHERE NOT EXISTS (SELECT FROM crew_schema_v3);
