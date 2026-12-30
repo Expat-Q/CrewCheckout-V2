@@ -58,3 +58,39 @@ test('Reject explicit public network requests before calling a payment handler',
     )
   }
 })
+test('Shallow order book and partial-balance 3-asset combination succeed with slippage buffer', async () => {
+  // Neither XLM nor EURC can cover the full 60 USDC remainder alone,
+  // but together (35 + 25) + 40 USDC they cover 100 USDC cleanly.
+  const holdings = [
+    { code: 'USDC', available: '40' },
+    { code: 'XLM', available: '100', maxUsdc: '35' },
+    { code: 'EURC', available: '70', maxUsdc: '30', issuer: 'G'.padEnd(56, 'A') },
+  ]
+  const quote = async (asset, part) => {
+    const u = units(part)
+    if (asset.code === 'XLM' && u > units('35')) throw Error('No depth for full remainder')
+    if (asset.code === 'EURC' && u > units('30')) throw Error('No depth for full remainder')
+    return { amount: decimal(u * 2n) }
+  }
+  const legs = await planCombination(
+    units('100'),
+    holdings,
+    0n,
+    quote,
+    units,
+    decimal,
+    200, // +2% slippage buffer
+  )
+  assert.equal(legs.length, 3)
+  assert.equal(
+    legs.reduce((s, l) => s + units(l.amount), 0n),
+    units('100'),
+  )
+  // Caps include +2% buffer without exceeding available spendable balance
+  for (const leg of legs) {
+    if (leg.asset === 'USDC') continue
+    const h = holdings.find((x) => x.code === leg.asset)
+    assert.ok(units(leg.cap) <= units(h.available))
+    assert.ok(units(leg.cap) > units(leg.amount) * 2n)
+  }
+})

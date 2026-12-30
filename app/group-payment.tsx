@@ -36,6 +36,7 @@ type WalletAsset = {
   available: string
   direct: boolean
   estimate?: string
+  maxUsdc?: string
   path?: Array<{
     asset_type: string
     asset_code?: string
@@ -100,7 +101,14 @@ export function Payment({
         ? decimal(cost + (cost + 2n) / 3n)
         : '',
   )
-  const customCap = useRef(false)
+  const customCap = useRef(
+    !!(
+      restored?.asset &&
+      restored.asset !== 'USDC' &&
+      typeof restored.cap === 'string' &&
+      restored.cap.length > 0
+    ),
+  )
   const [until, expires] = useState(sample ? now + 60 : 0)
   const [error, warn] = useState('')
   const [busy, setBusy] = useState(false)
@@ -178,6 +186,7 @@ export function Payment({
       if (!customCap.current) {
         const p = units(nextCost)
         const buffered = decimal(p + (p * 2n) / 100n + (p < 50n ? 1n : 0n))
+        customCap.current = true
         max((prev) =>
           units(prev) >= p ? prev : units(buffered) > p ? buffered : nextCost,
         )

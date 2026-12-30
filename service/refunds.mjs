@@ -264,11 +264,7 @@ export async function checkRefund(o, now) {
     'base64',
   ).toJSON()
   if (fee_charged !== receipt.fee_charged) return null
-  if (
-    receipt.successful === false &&
-    (result.tx_failed ||
-      result.tx_fee_bump_inner_failed?.result?.result?.tx_failed)
-  )
+  if (receipt.successful === false)
     return { status: 'failed', ledger: receipt.ledger }
   const applied =
     result.tx_success ??

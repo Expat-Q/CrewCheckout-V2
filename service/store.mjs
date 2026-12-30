@@ -774,7 +774,9 @@ export function createStore(
     save(row)
     let proof
     try {
-      proof = await checkRefund(row.o, now)
+      proof = provider.reconcileRefund
+        ? await provider.reconcileRefund(row.o, now)
+        : await checkRefund(row.o, now)
     } catch {
       // Any transport failure or malformed receipt keeps the claim reserved.
     }

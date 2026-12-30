@@ -70,7 +70,7 @@ await build({
                 "function installationKey(file){return Buffer.from(file.key,'hex')}\nfunction saleDetails",
               )
               .replace(
-                "file = join(process.cwd(), 'local', 'crew.sqlite'),",
+                /file = join\([\s\S]*?'crew\.sqlite',\s*\),/,
                 'file,',
               )
               .replace(

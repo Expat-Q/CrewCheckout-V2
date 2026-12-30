@@ -2,6 +2,12 @@ import { useState } from 'react'
 import { planCombination, type Holding } from './combination'
 import { decimal, units, networkHeaders, type Leg } from './core'
 
+const BUFFERS = [
+  [0, 'Exact'],
+  [200, '+2%'],
+  [500, '+5%'],
+] as const
+
 export function CombineAssets({
   holdings,
   amount,
@@ -18,16 +24,16 @@ export function CombineAssets({
   join: (legs: Leg[]) => void
 }) {
   const [selected, setSelected] = useState([0, 1])
+  const [slippageBps, setSlippageBps] = useState(200)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [plan, setPlan] = useState<{ legs: Leg[]; until: number }>()
   const [consent, agree] = useState(false)
-  async function calculate() {
+  async function calculate(bps = slippageBps) {
     setBusy(true)
     setError('')
     setPlan(undefined)
     agree(false)
-    const until = now + 60
     try {
       const legs = await planCombination(
         units(amount),
@@ -49,8 +55,9 @@ export function CombineAssets({
         },
         units,
         decimal,
+        bps,
       )
-      setPlan({ legs, until })
+      setPlan({ legs, until: Math.floor(Date.now() / 1000) + 60 })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -90,12 +97,29 @@ export function CombineAssets({
           {h.issuer && <code>{h.issuer}</code>}
         </div>
       ))}
+      <div className="options" role="group" aria-label="Price change buffer">
+        {BUFFERS.map(([bps, label]) => (
+          <button
+            key={bps}
+            type="button"
+            className={slippageBps === bps ? 'on' : ''}
+            disabled={busy || disabled}
+            onClick={() => {
+              setSlippageBps(bps)
+              setPlan(undefined)
+              setError('')
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {error && <p role="alert">{error}</p>}
       {!plan || now >= plan.until ? (
         <button
           className="primary"
           disabled={busy || disabled || selected.length < 2}
-          onClick={calculate}
+          onClick={() => calculate()}
         >
           {busy
             ? 'Finding a route…'
@@ -110,14 +134,25 @@ export function CombineAssets({
           </p>
           {plan.legs.map((l) => (
             <p key={l.asset + l.assetIssuer}>
-              {l.cap ?? l.amount} {l.asset} → {l.amount} USDC
+              {l.asset === 'USDC'
+                ? `${l.amount} USDC (direct)`
+                : `Up to ${l.cap ?? l.amount} ${l.asset} → ${l.amount} USDC`}
             </p>
           ))}
           <b>Seller receives {amount} USDC</b>
           <p>
-            Quote expires in {plan.until - now}s. A higher price stops the
-            payment. Join now, then sign one transaction when everyone is ready.
+            Quote expires in {Math.max(0, plan.until - now)}s.{' '}
+            {fee === 0n ? 'No network fee for you. ' : ''}
+            Join now, then sign one transaction when everyone is ready.
           </p>
+          <button
+            type="button"
+            className="text"
+            disabled={busy || disabled}
+            onClick={() => calculate()}
+          >
+            Refresh quote
+          </button>
           {fee > 0n && (
             <label className="feeConsent">
               <input
@@ -129,13 +164,15 @@ export function CombineAssets({
               if the transaction fails.
             </label>
           )}
-          <button
-            className="primary"
-            disabled={disabled || (fee > 0n && !consent)}
-            onClick={() => join(plan.legs)}
-          >
-            Join with combined assets
-          </button>
+          <div className="payBar">
+            <button
+              className="primary"
+              disabled={disabled || (fee > 0n && !consent)}
+              onClick={() => join(plan.legs)}
+            >
+              Join with combined assets
+            </button>
+          </div>
         </>
       )}
     </div>

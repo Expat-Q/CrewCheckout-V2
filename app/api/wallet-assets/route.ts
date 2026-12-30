@@ -126,7 +126,17 @@ export async function GET(req: Request) {
         available: string
         direct: boolean
         estimate?: string
+        maxUsdc?: string
         path?: HorizonPath['path']
+      }> = []
+
+      const partialProbes: Array<{
+        assetType: string
+        code: string
+        issuer?: string
+        balance: string
+        available: string
+        isNative: boolean
       }> = []
 
       for (const b of balances) {
@@ -151,14 +161,24 @@ export async function GET(req: Request) {
             : '0'
         if (b.asset_type === 'native') {
           const route = bestRoute.get('native')
-          assets.push({
-            code: 'XLM',
-            balance: b.balance,
-            available,
-            direct: false,
-            estimate: route?.source_amount,
-            path: route?.path || [],
-          })
+          if (!route && spendable > 0n) {
+            partialProbes.push({
+              assetType: 'native',
+              code: 'XLM',
+              balance: b.balance,
+              available,
+              isNative: true,
+            })
+          } else {
+            assets.push({
+              code: 'XLM',
+              balance: b.balance,
+              available,
+              direct: false,
+              estimate: route?.source_amount,
+              path: route?.path || [],
+            })
+          }
           continue
         }
         if (!b.asset_code || !b.asset_issuer || b.is_authorized === false)
@@ -175,19 +195,90 @@ export async function GET(req: Request) {
         }
         const key = b.asset_code + ':' + b.asset_issuer
         const route = bestRoute.get(key)
-        if (
-          !['XLM', 'USDC', 'MULTI'].includes(b.asset_code) &&
-          route &&
-          spendable > 0n
-        ) {
+        if (!['XLM', 'USDC', 'MULTI'].includes(b.asset_code) && spendable > 0n) {
+          if (route) {
+            assets.push({
+              code: b.asset_code,
+              issuer: b.asset_issuer,
+              balance: b.balance,
+              available,
+              direct: false,
+              estimate: route.source_amount,
+              path: route.path || [],
+            })
+          } else {
+            // Probe partial-balance liquidity via strict-send so tokens that
+            // cover part of the share can still participate in Combine assets.
+            partialProbes.push({
+              assetType: b.asset_type,
+              code: b.asset_code,
+              issuer: b.asset_issuer,
+              balance: b.balance,
+              available,
+              isNative: false,
+            })
+          }
+        }
+      }
+
+      if (partialProbes.length) {
+        const probed = await Promise.all(
+          partialProbes.slice(0, 8).map(async (p) => {
+            try {
+              const q = new URLSearchParams({
+                source_asset_type: p.assetType,
+                source_amount: p.available,
+                destination_assets: 'USDC:' + net.usdcIssuer,
+                ...(p.isNative
+                  ? {}
+                  : {
+                      source_asset_code: p.code,
+                      source_asset_issuer: p.issuer || '',
+                    }),
+              })
+              const res = await fetch(
+                net.horizonUrl + '/paths/strict-send?' + q,
+                {
+                  cache: 'no-store',
+                  redirect: 'manual',
+                  signal: AbortSignal.timeout(8000),
+                },
+              )
+              if (!res.ok) return p.isNative ? { ...p, maxUsdc: undefined, path: [] } : null
+              const data = (await res.json()) as {
+                _embedded?: { records?: HorizonPath[] }
+              }
+              let best: HorizonPath | undefined
+              for (const r of data._embedded?.records || []) {
+                if (
+                  r.path.length <= (p.isNative ? 0 : 5) &&
+                  units(r.destination_amount) > 0n &&
+                  (!best ||
+                    units(r.destination_amount) > units(best.destination_amount))
+                )
+                  best = r
+              }
+              if (!best && !p.isNative) return null
+              return {
+                ...p,
+                maxUsdc: best?.destination_amount,
+                path: best?.path || [],
+              }
+            } catch {
+              return p.isNative ? { ...p, maxUsdc: undefined, path: [] } : null
+            }
+          }),
+        )
+        for (const item of probed) {
+          if (!item) continue
           assets.push({
-            code: b.asset_code,
-            issuer: b.asset_issuer,
-            balance: b.balance,
-            available,
+            code: item.code,
+            ...(item.issuer ? { issuer: item.issuer } : {}),
+            balance: item.balance,
+            available: item.available,
             direct: false,
-            estimate: route.source_amount,
-            path: route.path || [],
+            ...(item.maxUsdc ? { maxUsdc: item.maxUsdc } : {}),
+            path: item.path,
           })
         }
       }

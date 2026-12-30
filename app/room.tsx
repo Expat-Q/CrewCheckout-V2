@@ -1067,15 +1067,23 @@ export default function Room({
                   {money(v.total)} USDC received by {v.seller}
                 </b>
                 <p>
-                  {contribution?.spent && (
+                  {(contribution?.spent ||
+                    contribution?.legs?.some((l) => l.spent)) && (
                     <>
                       Delivered to seller · {money(contribution.amount)} USDC
-                      {contribution.asset === 'XLM'
+                      {contribution.asset &&
+                      contribution.asset !== 'USDC' &&
+                      contribution.asset !== 'MULTI' &&
+                      contribution.spent
                         ? ' (converted from ' +
                           contribution.spent +
-                          ' XLM · limit ' +
+                          ' ' +
+                          contribution.asset +
+                          ' · limit ' +
                           contribution.cap +
-                          ' XLM)'
+                          ' ' +
+                          contribution.asset +
+                          ')'
                         : ''}
                       .{' '}
                       {receiptIndex === 0 && v.fee

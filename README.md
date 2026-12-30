@@ -240,7 +240,9 @@ To repeat the browser test, start a local sandbox with `CREW_ENVIRONMENT=sandbox
 | **Passkey wallets (`#wallet`)** | Implemented (WebAuthn PRF) | Unit-tested derivation & browser UI; physical-device matrix pending |
 | **Varial extension integration** | Implemented (desktop) | Tested with SDK fixtures & local browser; physical multi-device trial pending |
 | **Multi-asset conversion** | Implemented (`USDC`, `XLM`, supported assets with liquidity) | Verified on Testnet (`USDC + XLM → USDC`) & unit tests |
-| **Merchant dashboard & summary** | Implemented (server-wide `BigInt` summary, cursor pagination) | Verified via automated tests |
+| **Universal Payment Routing (`Combine assets`)** | Implemented (2–3 assets/payer, slippage presets, partial-balance discovery) | Verified on Testnet (`bdaec9e7...`) & automated tests |
+| **Smart Refunds (`Start refund`)** | Implemented (full & proportional partial USDC refunds) | Verified on Testnet (`e16600bd...`, `e4af3b8f...`) & automated tests |
+| **Merchant dashboard & summary** | Implemented (confirmed USDC summary & history pagination) | Verified via automated tests |
 | **Payment & sequence-drift recovery** | Implemented (Node supervisor, `/api/cron`, Cloudflare Worker) | Verified via `tests/*.test.mjs` & `npm run test:edge` |
 | **Physical-device cross-wallet checkout** | Pending | Not yet verified across independent physical mobile/desktop devices |
 | **Stellar Mainnet (`/mainnet`)** | **Disabled in this release** | Official Circle USDC & dynamic `/fee_stats` configured; independent security review & physical multi-device rehearsal still pending |

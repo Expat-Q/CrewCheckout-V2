@@ -1,6 +1,7 @@
 import { createStore } from '../service/store.mjs'
 import { createGateway } from '../service/gateway.mjs'
 import { getNetwork } from '../service/network.mjs'
+import { checkRefund } from '../service/refunds.mjs'
 import * as stellar from '../service/stellar.mjs'
 import {
   sql,
@@ -43,6 +44,16 @@ export async function transact(env, data, origin, cookie) {
           throw e
         }
         return stellar.reconcile(o)
+      },
+      async reconcileRefund(o, clock) {
+        if (failure) throw failure
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        return checkRefund(o, clock)
       },
     }
     const store = createStore(provider, {
@@ -111,6 +122,15 @@ export async function sweep(env, deadline = Infinity) {
           throw e
         }
         return stellar.reconcile(o)
+      },
+      async reconcileRefund(o, clock) {
+        try {
+          await state.flush(db)
+        } catch (e) {
+          failure = e
+          throw e
+        }
+        return checkRefund(o, clock)
       },
     }
     try {
