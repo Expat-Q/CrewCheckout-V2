@@ -1,6 +1,7 @@
 // A refund is a separate, merchant-signed Testnet transaction. A "ready"
 // envelope can be signed and submitted outside this app, so never release
 // that reservation on a local timeout or a failed browser request.
+import { paymentOutcome } from './payment-outcome.mjs'
 import { createHash } from 'node:crypto'
 import {
   Account,
@@ -43,11 +44,11 @@ async function preflight(o, amounts) {
     ...o.shares.map(async (s, i) => {
       if (!units(amounts[i])) return
       const { a, credit } = await account(s.address)
+      const payer = 'Payer ' + (i + 1) + ' (' + s.name + ')'
       check(
         a.data?.['config.memo_required'] !== 'MQ==',
-        'Payer ' +
-          (i + 1) +
-          ' requires a destination memo. Automatic group refund is unavailable.',
+        payer +
+          ' requires a destination memo. Automatic group refunds are unavailable. Contact this payer before proceeding.',
       )
       check(
         credit?.is_authorized === true &&
@@ -55,9 +56,10 @@ async function preflight(o, amounts) {
             units(credit.balance) -
             units(credit.buying_liabilities) >=
             units(amounts[i]),
-        'Payer ' +
-          (i + 1) +
-          ' needs an authorized test USDC trustline with room for their refund.',
+        payer +
+          (credit?.is_authorized
+            ? ' needs more room on their test USDC trustline. Ask them to raise the receiving limit, then recheck.'
+            : ' needs an authorized test USDC trustline. Ask them to open their receipt and enable USDC, then recheck.'),
       )
     }),
   ])
@@ -264,18 +266,14 @@ export async function checkRefund(o, now) {
     'base64',
   ).toJSON()
   if (fee_charged !== receipt.fee_charged) return null
-  if (receipt.successful === false)
-    return { status: 'failed', ledger: receipt.ledger }
-  const applied =
-    result.tx_success ??
-    result.tx_fee_bump_inner_success?.result?.result?.tx_success
-  if (
-    receipt.successful !== true ||
-    applied?.length !== tx.operations.length ||
-    !applied.every((op) => op.op_inner?.payment === 'success')
+  const status = paymentOutcome(
+    result,
+    r.hash,
+    !!outer.innerTransaction,
+    tx.operations.length,
   )
-    return null
-  return { status: 'settled', ledger: receipt.ledger }
+  if (!status || receipt.successful !== (status === 'settled')) return null
+  return { status, ledger: receipt.ledger }
 }
 export function recordRefund(o, proof) {
   const r = o.refund

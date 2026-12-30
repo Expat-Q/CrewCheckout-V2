@@ -13,6 +13,8 @@ type HorizonBalance = {
   balance: string
   is_authorized?: boolean
   selling_liabilities?: string
+  buying_liabilities?: string
+  limit?: string
 }
 
 type HorizonPath = {
@@ -21,6 +23,8 @@ type HorizonPath = {
   source_asset_issuer?: string
   source_amount: string
   destination_amount: string
+  destination_asset_code: string
+  destination_asset_issuer: string
   path: Array<{
     asset_type: string
     asset_code?: string
@@ -56,12 +60,7 @@ export async function GET(req: Request) {
       String(units(amount) % 10000000n).padStart(7, '0')
 
     try {
-      const [accRes, pathRes, ledgerRes] = await Promise.all([
-        fetch(net.horizonUrl + '/accounts/' + address, {
-          cache: 'no-store',
-          redirect: 'manual',
-          signal: AbortSignal.timeout(10000),
-        }),
+      const receive = (value: string) =>
         fetch(
           net.horizonUrl +
             '/paths/strict-receive?' +
@@ -70,14 +69,21 @@ export async function GET(req: Request) {
               destination_asset_type: 'credit_alphanum4',
               destination_asset_code: 'USDC',
               destination_asset_issuer: net.usdcIssuer,
-              destination_amount: destAmount,
+              destination_amount: value,
             }),
           {
             cache: 'no-store',
             redirect: 'manual',
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(8000),
           },
-        ),
+        )
+      const [accRes, pathRes, ledgerRes] = await Promise.all([
+        fetch(net.horizonUrl + '/accounts/' + address, {
+          cache: 'no-store',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10000),
+        }),
+        receive(destAmount).catch(() => null),
         fetch(net.horizonUrl + '/ledgers?order=desc&limit=1', {
           cache: 'no-store',
           redirect: 'manual',
@@ -89,6 +95,7 @@ export async function GET(req: Request) {
 
       const account = (await accRes.json()) as {
         balances?: HorizonBalance[]
+        data?: Record<string, string>
         subentry_count: number
         num_sponsoring: number
         num_sponsored: number
@@ -99,7 +106,26 @@ export async function GET(req: Request) {
         : undefined
       const value = (s?: string) => (!s || /^0(\.0+)?$/.test(s) ? 0n : units(s))
       const balances = account.balances || []
-      const pathsData = pathRes.ok
+      const usdc = balances.find(
+        (b) => b.asset_code === 'USDC' && b.asset_issuer === net.usdcIssuer,
+      )
+      const refundReadiness =
+        account.data?.['config.memo_required'] === 'MQ=='
+          ? 'memo'
+          : !usdc?.is_authorized
+            ? 'trustline'
+            : value(usdc.limit) -
+                  value(usdc.balance) -
+                  value(usdc.buying_liabilities) <
+                units(amount)
+              ? 'limit'
+              : 'ready'
+      const validRoute = (r: HorizonPath) =>
+        r.destination_asset_code === 'USDC' &&
+        r.destination_asset_issuer === net.usdcIssuer &&
+        Array.isArray(r.path) &&
+        r.path.length <= (r.source_asset_type === 'native' ? 0 : 5)
+      const pathsData = pathRes?.ok
         ? ((await pathRes.json()) as {
             _embedded?: { records?: HorizonPath[] }
           })
@@ -109,7 +135,8 @@ export async function GET(req: Request) {
       // Map best (lowest source_amount) strict-receive route per held asset.
       const bestRoute = new Map<string, HorizonPath>()
       for (const r of records) {
-        if (units(r.destination_amount) !== units(amount)) continue
+        if (!validRoute(r) || units(r.destination_amount) !== units(amount))
+          continue
         const key =
           r.source_asset_type === 'native'
             ? 'native'
@@ -195,7 +222,10 @@ export async function GET(req: Request) {
         }
         const key = b.asset_code + ':' + b.asset_issuer
         const route = bestRoute.get(key)
-        if (!['XLM', 'USDC', 'MULTI'].includes(b.asset_code) && spendable > 0n) {
+        if (
+          !['XLM', 'USDC', 'MULTI'].includes(b.asset_code) &&
+          spendable > 0n
+        ) {
           if (route) {
             assets.push({
               code: b.asset_code,
@@ -222,8 +252,47 @@ export async function GET(req: Request) {
       }
 
       if (partialProbes.length) {
+        // Two account-wide probes find partial routes even when sending the
+        // entire balance would exhaust the book. Never infer a maximum from
+        // these samples. The planner always requotes the requested amount.
+        const partial = new Set<string>()
+        const probes = new Set([units(amount) / 10n, units(amount) / 1000n])
+        probes.delete(0n)
+        await Promise.all(
+          [...probes].map(async (size) => {
+            const value =
+              size / 10000000n + '.' + String(size % 10000000n).padStart(7, '0')
+            try {
+              const res = await receive(value)
+              if (!res.ok) return
+              const data = await res.json()
+              for (const r of data._embedded?.records || []) {
+                if (validRoute(r) && units(r.destination_amount) === size)
+                  partial.add(
+                    r.source_asset_type === 'native'
+                      ? 'native'
+                      : r.source_asset_code + ':' + r.source_asset_issuer,
+                  )
+              }
+            } catch {
+              /* Strict-send fallback below. */
+            }
+          }),
+        )
+        const missing = partialProbes.filter((p) => {
+          if (!partial.has(p.isNative ? 'native' : p.code + ':' + p.issuer))
+            return true
+          assets.push({
+            code: p.code,
+            issuer: p.issuer,
+            balance: p.balance,
+            available: p.available,
+            direct: false,
+          })
+          return false
+        })
         const probed = await Promise.all(
-          partialProbes.slice(0, 8).map(async (p) => {
+          missing.slice(0, 8).map(async (p) => {
             try {
               const q = new URLSearchParams({
                 source_asset_type: p.assetType,
@@ -244,17 +313,26 @@ export async function GET(req: Request) {
                   signal: AbortSignal.timeout(8000),
                 },
               )
-              if (!res.ok) return p.isNative ? { ...p, maxUsdc: undefined, path: [] } : null
+              if (!res.ok)
+                return p.isNative
+                  ? { ...p, maxUsdc: undefined, path: [] }
+                  : null
               const data = (await res.json()) as {
                 _embedded?: { records?: HorizonPath[] }
               }
               let best: HorizonPath | undefined
               for (const r of data._embedded?.records || []) {
                 if (
-                  r.path.length <= (p.isNative ? 0 : 5) &&
+                  validRoute(r) &&
+                  (p.isNative
+                    ? r.source_asset_type === 'native'
+                    : r.source_asset_code === p.code &&
+                      r.source_asset_issuer === p.issuer) &&
+                  units(r.source_amount) === units(p.available) &&
                   units(r.destination_amount) > 0n &&
                   (!best ||
-                    units(r.destination_amount) > units(best.destination_amount))
+                    units(r.destination_amount) >
+                      units(best.destination_amount))
                 )
                   best = r
               }
@@ -289,7 +367,7 @@ export async function GET(req: Request) {
         return rank(a.code) - rank(b.code) || a.code.localeCompare(b.code)
       })
 
-      return Response.json({ assets }, { headers })
+      return Response.json({ assets, refundReadiness }, { headers })
     } catch {
       return Response.json({ assets: [] }, { headers })
     }

@@ -76,6 +76,8 @@ test('seller-only refund from an actual signed order, competing submissions, res
   const page = (records) => ({ _embedded: { records } })
   let delayed = false,
     blocked = false,
+    memo = false,
+    limited = false,
     sequence = 3
   const parse = (s) => TransactionBuilder.fromXDR(s, Networks.TESTNET)
   function include(signed) {
@@ -118,6 +120,10 @@ test('seller-only refund from an actual signed order, competing submissions, res
       return Response.json(
         {
           account_id: id,
+          data:
+            memo && id === payers[1].publicKey()
+              ? { 'config.memo_required': 'MQ==' }
+              : {},
           sequence: String(id === merchant ? sequence : 3),
           signers: [{ key: id, type: 'ed25519_public_key', weight: 1 }],
           thresholds: { low_threshold: 1, med_threshold: 1 },
@@ -129,7 +135,7 @@ test('seller-only refund from an actual signed order, competing submissions, res
             {
               ...asset,
               is_authorized: !(blocked && id === payers[0].publicKey()),
-              limit: '100',
+              limit: limited && id === payers[1].publicKey() ? '15' : '100',
               balance: '15',
               buying_liabilities: '0',
               selling_liabilities: '0',
@@ -239,8 +245,15 @@ test('seller-only refund from an actual signed order, competing submissions, res
   await assert.rejects(prepare(paid, '2'))
   receipts.get(paid.hash).successful = true
   blocked = true
-  await assert.rejects(prepare(paid, '2'), /trustline/)
+  await assert.rejects(prepare(paid, '2'), /Ada.*trustline/)
   blocked = false
+  memo = true
+  await assert.rejects(prepare(paid, '2'), /Tobi.*memo/)
+  memo = false
+  limited = true
+  await assert.rejects(prepare(paid, '2'), /Tobi.*receiving limit/)
+  limited = false
+  assert.equal(sent.length, 1)
   const prepared = await prepare(paid, '2')
   const plan = prepared.refund
   assert.equal((await reviewRefund(prepared, time)).toXDR(), plan.unsigned)
@@ -267,7 +280,27 @@ test('seller-only refund from an actual signed order, competing submissions, res
   time += 50
   await store.sweep()
   assert.equal((await admin()).refund.status, 'pending')
-  receipts.get(plan.hash).envelope_xdr = sent[1]
+  const receipt = receipts.get(plan.hash)
+  receipt.envelope_xdr = sent[1]
+  // Conflicting provider evidence must not reopen the refund allowance.
+  const success = receipt.result_xdr
+  const failed = Buffer.from(success, 'base64')
+  failed.writeInt32BE(-1, 8) // tx_failed
+  failed.writeInt32BE(-2, failed.length - 8) // payment_underfunded
+  for (const [flag, result] of [
+    [false, success],
+    [true, failed.toString('base64')],
+    [false, 'bogus'],
+  ]) {
+    receipt.successful = flag
+    receipt.result_xdr = result
+    time += 50
+    await store.sweep()
+    assert.equal((await admin()).refund.status, 'pending')
+    await assert.rejects(prepare(await admin(), '10'), /Wait/)
+  }
+  receipt.successful = true
+  receipt.result_xdr = success
   time += 50
   await store.sweep()
   const partial = await admin()
@@ -302,4 +335,31 @@ test('seller-only refund from an actual signed order, competing submissions, res
   assert.equal(full.shares[1].refunded, '6.0000000')
   await assert.rejects(prepare(full, '0.0000001'), /remaining/)
   assert.equal(sent.length, 2)
+})
+
+test('payment outcomes require matching fee-bump result, operation count and inner hash', async () => {
+  const { paymentOutcome } = await import('../service/payment-outcome.mjs')
+  const paid = { op_inner: { payment: 'success' } }
+  const rejected = { op_inner: { payment: 'underfunded' } }
+  const failed = { tx_failed: [paid, rejected] }
+  const success = { tx_success: [paid, paid] }
+  const status = (result, bump = false) =>
+    paymentOutcome(result, 'inner', bump, 2)
+  assert.equal(status(failed), 'failed')
+  assert.equal(status('tx_insufficient_balance'), 'failed')
+  assert.equal(status({ tx_failed: [paid, paid] }), null)
+  assert.equal(status({ tx_success: [paid] }), null)
+  const bump = (result, ok, transaction_hash = 'inner') => ({
+    [ok ? 'tx_fee_bump_inner_success' : 'tx_fee_bump_inner_failed']: {
+      transaction_hash,
+      result: { result },
+    },
+  })
+  assert.equal(status(bump(success, true), true), 'settled')
+  assert.equal(status(bump(failed, false), true), 'failed')
+  assert.equal(status(bump(success, false), true), null)
+  assert.equal(status(bump(failed, true), true), null)
+  assert.equal(status(bump(success, true, 'other'), true), null)
+  assert.equal(status(success, true), null)
+  assert.equal(status(bump(success, true)), null)
 })

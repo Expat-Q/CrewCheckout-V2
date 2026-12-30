@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { planCombination, type Holding } from './combination'
+import { planCombination, QuoteUnavailable, type Holding } from './combination'
 import { decimal, units, networkHeaders, type Leg } from './core'
 
 const BUFFERS = [
@@ -35,6 +35,7 @@ export function CombineAssets({
     setPlan(undefined)
     agree(false)
     try {
+      const deadline = AbortSignal.timeout(24000)
       const legs = await planCombination(
         units(amount),
         holdings.filter((_, i) => selected.includes(i)),
@@ -47,9 +48,18 @@ export function CombineAssets({
           })
           const r = await fetch('/api/quote?' + search, {
             headers: networkHeaders(),
-            signal: AbortSignal.timeout(12000),
+            signal: deadline,
+          }).catch(() => {
+            throw new QuoteUnavailable(
+              'Quotes are temporarily unavailable. Try again shortly.',
+            )
           })
-          const data = await r.json()
+          const data = await r.json().catch(() => null)
+          if (!data || (!r.ok && r.status !== 422))
+            throw new QuoteUnavailable(
+              data?.error ||
+                'Quotes are temporarily unavailable. Try again shortly.',
+            )
           if (!r.ok) throw Error(data.error || 'No conversion available.')
           return data
         },
@@ -57,7 +67,7 @@ export function CombineAssets({
         decimal,
         bps,
       )
-      setPlan({ legs, until: Math.floor(Date.now() / 1000) + 60 })
+      setPlan({ legs, until: now + 60 })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -102,6 +112,7 @@ export function CombineAssets({
           <button
             key={bps}
             type="button"
+            aria-pressed={slippageBps === bps}
             className={slippageBps === bps ? 'on' : ''}
             disabled={busy || disabled}
             onClick={() => {
@@ -137,6 +148,7 @@ export function CombineAssets({
               {l.asset === 'USDC'
                 ? `${l.amount} USDC (direct)`
                 : `Up to ${l.cap ?? l.amount} ${l.asset} → ${l.amount} USDC`}
+              {l.assetIssuer && <code>{l.assetIssuer}</code>}
             </p>
           ))}
           <b>Seller receives {amount} USDC</b>

@@ -32,6 +32,7 @@ import { Dialog, Avatar, OrderPaper } from './ui'
 import { Invitation, LeaderShare } from './invites'
 import { Payment, fee, type Selection } from './group-payment'
 import { Allocation, useOwnShare, OwnShareChoice } from './group-allocation'
+import { RefundWallet } from './wallet-check'
 import { RefundPanel } from './refund-panel'
 import './group.css'
 import './journey.css'
@@ -1155,6 +1156,23 @@ export default function Room({
                   </a>
                 </div>
               )}
+              {!demo &&
+                !isMainnet &&
+                done &&
+                !returned &&
+                !pending &&
+                contribution?.address &&
+                units(contribution.amount) >
+                  units(contribution.refunded || '0') && (
+                  <RefundWallet
+                    key={contribution.address + ':' + contribution.refunded}
+                    address={contribution.address}
+                    amount={decimal(
+                      units(contribution.amount) -
+                        units(contribution.refunded || '0'),
+                    )}
+                  />
+                )}
               {!demo && !isMainnet && !pending && (
                 <RefundPanel
                   view={v}

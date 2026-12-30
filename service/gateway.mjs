@@ -95,7 +95,7 @@ export function createGateway(
         const orders = store.history(merchant, offset, 31)
         const summary =
           typeof store.summary === 'function'
-            ? store.summary(merchant)
+            ? await store.summary(merchant)
             : undefined
         return response(
           {
@@ -109,21 +109,31 @@ export function createGateway(
       return response(await store.handle(intent), prove ? merchant : null)
     }
     if (action === 'activity') {
-      const { payer, offset = 0 } = intent
+      const { payer, offset = 0, before } = intent
       requireThat(
         typeof payer === 'string' && payer.length === 56,
         'Connect your wallet to view activity.',
       )
       requireThat(
-        Number.isSafeInteger(offset) && offset >= 0 && offset <= 1000000,
+        Number.isSafeInteger(offset) &&
+          offset >= 0 &&
+          offset <= 1000000 &&
+          (before === undefined ||
+            (offset === 0 &&
+              typeof before === 'string' &&
+              /^[A-Za-z0-9_-]{32}$/.test(before))),
         'Check the activity page.',
         400,
       )
       const prove = owner !== payer || !!proof
       if (prove) verify(intent, proof, origin, payer, pending)
-      const items = store.activity(payer, offset, 31)
+      const items = store.activity(payer, offset, 31, before)
       return response(
-        { items: items.slice(0, 30), hasMore: items.length > 30 },
+        {
+          items: items.slice(0, 30),
+          hasMore: items.length > 30,
+          nextCursor: items.length > 30 ? items[29].id : null,
+        },
         prove ? payer : null,
       )
     }

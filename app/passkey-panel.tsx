@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Copy,
@@ -23,6 +23,11 @@ import {
   walletPrompt,
 } from './core'
 import { exportPasskeySecret, getStoredPasskey } from './passkey-wallet'
+import {
+  readWithdrawal,
+  reserveWithdrawal,
+  type Withdrawal,
+} from './withdrawal-state'
 import { CopyButton } from './ui'
 import { WalletCheck } from './wallet-check'
 
@@ -49,15 +54,24 @@ type WalletData = {
   fee: string
 }
 
-export function PasskeyWalletPanel({
-  address,
-  unlock,
-  compact = false,
-}: {
+type PanelProps = {
   address: string
   unlock?: () => Promise<void>
   compact?: boolean
-}) {
+}
+export function PasskeyWalletPanel(props: PanelProps) {
+  const activeAddr = props.address || getStoredPasskey()?.publicKey || ''
+  return (
+    <WalletPanel key={net + activeAddr} {...props} activeAddr={activeAddr} />
+  )
+}
+
+function WalletPanel({
+  address,
+  activeAddr,
+  unlock,
+  compact = false,
+}: PanelProps & { activeAddr: string }) {
   const [data, setData] = useState<WalletData | null>(null)
   const [loading, setLoading] = useState(false)
   const [selectedAsset, setSelectedAsset] = useState('USDC')
@@ -71,8 +85,121 @@ export function PasskeyWalletPanel({
   const [copiedSecret, setCopiedSecret] = useState(false)
   const [showQr, setShowQr] = useState(false)
 
-  const saved = getStoredPasskey()
-  const activeAddr = address || saved?.publicKey || ''
+  const storageKey = 'crew:withdrawal:' + net + ':' + activeAddr
+  const [pending, setPending] = useState<Withdrawal | null>(null)
+  const [storageReady, setStorageReady] = useState(false)
+  const [notice, setNotice] = useState('')
+  const generation = useRef(0)
+  const mounted = useRef(false)
+  const sending = useRef(false)
+
+  function hideSecret() {
+    generation.current++
+    setSecret('')
+    setCopiedSecret(false)
+  }
+  useEffect(() => {
+    mounted.current = true
+    const hideIfHidden = () => {
+      if (document.hidden) hideSecret()
+    }
+    const restore = () => {
+      try {
+        const saved = readWithdrawal(storageKey)
+        setPending(saved)
+        if (saved) setSuccessHash('')
+        setStorageReady(true)
+      } catch {
+        setStorageReady(false)
+        setNotice(
+          'Cannot verify previous payments. Enable site storage and check wallet activity before sending.',
+        )
+      }
+    }
+    restore()
+    const changed = (event: StorageEvent) => {
+      if (!event.key || event.key === storageKey) restore()
+      hideSecret()
+    }
+    document.addEventListener('visibilitychange', hideIfHidden)
+    window.addEventListener('pagehide', hideSecret)
+    window.addEventListener('storage', changed)
+    return () => {
+      mounted.current = false
+      generation.current++
+      document.removeEventListener('visibilitychange', hideIfHidden)
+      window.removeEventListener('pagehide', hideSecret)
+      window.removeEventListener('storage', changed)
+    }
+  }, [storageKey])
+  useEffect(() => {
+    hideSecret()
+  }, [address])
+  useEffect(() => {
+    if (!secret) return
+    const timer = setTimeout(hideSecret, 30000)
+    window.addEventListener('blur', hideSecret)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('blur', hideSecret)
+    }
+  }, [secret])
+
+  useEffect(() => {
+    if (!pending) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    async function check(record: Withdrawal) {
+      try {
+        const res = await fetch('/api/withdraw', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...networkHeaders() },
+          body: JSON.stringify({
+            action: 'status',
+            address: activeAddr,
+            ...record,
+          }),
+          signal: AbortSignal.timeout(35000),
+        })
+        const result = await res.json()
+        if (stopped) return
+        if (
+          res.ok &&
+          result.hash === record.hash &&
+          ['settled', 'failed', 'expired'].includes(result.status)
+        ) {
+          if (readWithdrawal(storageKey)?.hash !== record.hash) return
+          localStorage.removeItem(storageKey)
+          setPending(null)
+          if (result.status === 'settled') {
+            setSuccessHash(record.hash)
+            setAmount('')
+            setMemo('')
+          } else {
+            setNotice(
+              result.status === 'expired'
+                ? 'This payment expired without settling. Review your details before trying again.'
+                : 'Payment failed on Stellar. Check your balance and destination.',
+            )
+          }
+          void refresh()
+          return
+        }
+      } catch {
+        /* Keep the reservation when the network or storage is unavailable. */
+      }
+      if (!stopped)
+        timer = setTimeout(
+          () => void check(record),
+          Date.now() > record.maxTime * 1000 ? 20000 : 5000,
+        )
+    }
+    void check(pending)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [pending, storageKey])
 
   async function refresh() {
     if (!activeAddr) return
@@ -100,11 +227,23 @@ export function PasskeyWalletPanel({
   }, [activeAddr])
 
   async function withdraw() {
-    if (busy || !data?.activated || !data.sequence) return
+    if (
+      busy ||
+      sending.current ||
+      pending ||
+      !storageReady ||
+      !data?.activated ||
+      !data.sequence
+    )
+      return
+    sending.current = true
+    setNotice('')
     setBusy(true)
     setError('')
     setSuccessHash('')
     try {
+      if (readWithdrawal(storageKey))
+        throw Error('Check your pending payment first.')
       if (!address && unlock) await unlock()
       const sdk = await import('@stellar/stellar-sdk/base')
       const dest = destination.trim()
@@ -158,7 +297,25 @@ export function PasskeyWalletPanel({
       if (signed.error || !signed.signedTxXdr)
         throw Error('Transaction cancelled.')
 
-      const res = await fetch('/api/withdraw', {
+      if (!mounted.current) return
+      const signedTx = sdk.TransactionBuilder.fromXDR(signed.signedTxXdr, net)
+      const reviewed = tx.hash()
+      const hash = Array.from(reviewed, (b) =>
+        b.toString(16).padStart(2, '0'),
+      ).join('')
+      if (signedTx.hash().some((b, i) => b !== reviewed[i]))
+        throw Error('Wallet returned a different payment.')
+      const record = {
+        hash,
+        sequence: tx.sequence,
+        maxTime: Number(tx.timeBounds?.maxTime),
+      }
+      if (record.maxTime <= Date.now() / 1000)
+        throw Error('The signing window expired. Review your payment again.')
+      // Reserve before attempting I/O, including when the browser closes mid-request.
+      reserveWithdrawal(storageKey, record)
+      setPending(record)
+      await fetch('/api/withdraw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...networkHeaders() },
         body: JSON.stringify({
@@ -167,16 +324,11 @@ export function PasskeyWalletPanel({
           signed: signed.signedTxXdr,
         }),
         signal: AbortSignal.timeout(25000),
-      })
-      const json = await res.json()
-      if (!res.ok) throw Error(json.error || 'Transaction failed.')
-      setSuccessHash(json.hash)
-      setAmount('')
-      setMemo('')
-      void refresh()
+      }).catch(() => null)
     } catch (e) {
       setError((e as Error).message)
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
@@ -184,8 +336,16 @@ export function PasskeyWalletPanel({
   async function revealSecret() {
     setError('')
     try {
+      if (getStoredPasskey()?.publicKey !== activeAddr)
+        throw Error('Connect the saved passkey wallet to export its key.')
+      const attempt = ++generation.current
       const s = await exportPasskeySecret()
-      setSecret(s)
+      if (
+        attempt === generation.current &&
+        !document.hidden &&
+        getStoredPasskey()?.publicKey === activeAddr
+      )
+        setSecret(s)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -241,7 +401,9 @@ export function PasskeyWalletPanel({
         </div>
 
         {showQr && (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 8 }}>
+          <div
+            style={{ display: 'flex', justifyContent: 'center', padding: 8 }}
+          >
             <QRCodeSVG value={activeAddr} size={180} level="M" marginSize={3} />
           </div>
         )}
@@ -289,9 +451,7 @@ export function PasskeyWalletPanel({
           </div>
         )}
 
-        {address && (
-          <WalletCheck address={address} asset="receive" amount="" />
-        )}
+        {address && <WalletCheck address={address} asset="receive" amount="" />}
       </div>
 
       <div className="card" style={{ display: 'grid', gap: 12 }}>
@@ -342,11 +502,29 @@ export function PasskeyWalletPanel({
         <button
           type="button"
           className="primary"
-          disabled={busy || !data?.activated}
+          disabled={busy || !storageReady || !!pending || !data?.activated}
           onClick={() => void withdraw()}
         >
-          {busy ? 'Sending…' : 'Send ' + selectedAsset} <ArrowUpRight />
+          {pending
+            ? 'Checking payment…'
+            : busy
+              ? 'Sending…'
+              : 'Send ' + selectedAsset}{' '}
+          <ArrowUpRight />
         </button>
+        {pending && (
+          <div role="status" className="box">
+            Your payment is being verified. Please don’t send it again.{' '}
+            <a
+              href={explorerTxBase + pending.hash}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Check on Stellar Explorer
+            </a>
+          </div>
+        )}
+        {notice && <div role="alert">{notice}</div>}
         {successHash && (
           <div className="box" role="status">
             <b>Sent!</b>{' '}
@@ -395,7 +573,8 @@ export function PasskeyWalletPanel({
         <h2 style={{ margin: 0 }}>Export to external wallet</h2>
         <small>
           Import your secret key into Varial, Lobstr, or any Stellar wallet.
-          Never share this key with anyone.
+          Never share this key. It hides after 30 seconds. A copy can remain on
+          your clipboard.
         </small>
         {!secret ? (
           <button
@@ -421,11 +600,7 @@ export function PasskeyWalletPanel({
                 {copiedSecret ? <Check /> : <Copy />}{' '}
                 {copiedSecret ? 'Copied' : 'Copy secret key'}
               </button>
-              <button
-                type="button"
-                className="text"
-                onClick={() => setSecret('')}
-              >
+              <button type="button" className="text" onClick={hideSecret}>
                 Hide
               </button>
             </div>

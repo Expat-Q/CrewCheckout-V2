@@ -8,6 +8,7 @@ import {
   now,
   checkKey,
   readOrders,
+  merchantSummary,
   snapshot,
   credentials,
 } from './storage.mjs'
@@ -24,6 +25,7 @@ export async function transact(env, data, origin, cookie) {
       failure
     const provider = {
       ...stellar,
+      summary: (merchant, ts) => merchantSummary(db, merchant, ts),
       async submit(envelope) {
         try {
           await state.flush(db)
@@ -99,7 +101,7 @@ export async function sweep(env, deadline = Infinity) {
   const rows = (
     await sql(
       db,
-      'SELECT version,payload FROM crew_order WHERE network=? AND due<=? ORDER BY CASE WHEN source IS NOT NULL THEN 0 ELSE 1 END, due LIMIT 25',
+      'SELECT version,payload FROM crew_order WHERE network=? AND due<=? ORDER BY due, rowid LIMIT 25',
       net,
       now(),
     ).all()

@@ -10,10 +10,19 @@ type Quote = (
   asset: Holding,
   amount: string,
 ) => Promise<{ amount: string; path?: Leg['path'] }>
-// Integer-only arithmetic. Uses per-asset maxUsdc (from strict-send) when
-// available or falls back to a proportional probe so shallow books do not
-// falsely reject valid multi-asset splits. Always requests a fresh
-// strict-receive quote for the actual leg size.
+export class QuoteUnavailable extends Error {}
+
+// Probe in whole units before refining to fractional USDC. This finds exact
+// boundaries such as 20 + 40 without a separate request per stroop bit.
+function midpoint(low: bigint, high: bigint) {
+  const mid = (low + high) / 2n
+  for (let unit = 10000000n; unit > 1n; unit /= 10n) {
+    const rounded = ((mid + unit / 2n) / unit) * unit
+    if (rounded >= low && rounded <= high && high - low >= unit) return rounded
+  }
+  return mid
+}
+
 export async function planCombination(
   total: bigint,
   selected: Holding[],
@@ -30,95 +39,106 @@ export async function planCombination(
   if (total < BigInt(selected.length))
     throw Error('This share is too small to split further.')
   const bps = BigInt(Math.max(0, Math.min(1000, Math.trunc(slippageBps))))
-  // Reserve at least one unit for each selected asset. The smallest usable
-  // routes constrain the split first, even if they come last in the wallet.
+  const liquidity =
+    'No route found for this amount. Change the combination or try again later.'
   const direct = selected.find((h) => h.code === 'USDC')
-  const directBalance = direct ? units(direct.available) : 0n
-  const initialDirect = direct
-    ? directBalance >= total
-      ? total / BigInt(selected.length)
-      : directBalance
-    : 0n
-  const remainder = total - initialDirect
-  const nonDirectCount = BigInt(selected.filter((h) => h.code !== 'USDC').length)
-  const candidates = await Promise.all(
-    selected.map(async (h) => {
-      const available = units(h.available) - (h.code === 'XLM' ? fee : 0n)
-      if (available <= 0n)
-        throw Error(
-          'Insufficient available ' + h.code + ' after reserves and fees.',
-        )
-      if (h.code === 'USDC') return { h, available, capacity: available }
-      // Effective spendable budget for quoting after reserving slippage headroom
-      const effectiveAvail =
-        bps > 0n ? (available * 10000n) / (10000n + bps) : available
-      if (h.maxUsdc && units(h.maxUsdc) > 0n) {
-        const rawCap = units(h.maxUsdc)
-        const totalAvail = units(h.available)
-        const feeAdjusted =
-          totalAvail > 0n ? (rawCap * effectiveAvail) / totalAvail : 0n
-        if (!feeAdjusted)
-          throw Error('Too little ' + h.code + ' to contribute. Deselect it.')
-        return { h, available, capacity: feeAdjusted, offer: undefined }
-      }
-      let probe = remainder
-      let offer
-      try {
-        offer = await quote(h, decimal(probe))
-      } catch {
-        // Shallow DEX book cannot cover full remainder; probe equal non-USDC slice
-        probe = remainder / (nonDirectCount > 0n ? nonDirectCount : 1n)
-        if (probe <= 0n) probe = 1n
-        offer = await quote(h, decimal(probe))
-      }
-      const price = units(offer.amount)
-      if (!price) throw Error('Invalid ' + h.code + ' quote.')
-      const capacity = (effectiveAvail * probe) / price
-      if (!capacity)
-        throw Error('Too little ' + h.code + ' to contribute. Deselect it.')
-      return {
-        h,
-        available,
-        capacity,
-        offer: probe === remainder ? offer : undefined,
-      }
-    }),
+  const converted = selected.length - Number(!!direct)
+  if (
+    !converted ||
+    new Set(selected.map((h) => h.code + ':' + (h.issuer || ''))).size !==
+      selected.length
   )
-  let remaining = total
-  const allocations = candidates.map(({ h, capacity }, i) => {
-    const later = candidates.slice(i + 1)
-    const minimum = remaining - later.reduce((n, v) => n + v.capacity, 0n)
-    const ceiling = remaining - BigInt(later.length)
-    const preferred =
-      h.code === 'USDC' ? initialDirect : remaining / BigInt(later.length + 1)
-    let target = preferred > minimum ? preferred : minimum
-    if (target > capacity) target = capacity
-    if (target > ceiling) target = ceiling
-    if (target <= 0n || target < minimum) throw Error(insufficient)
-    remaining -= target
-    return target
+    throw Error('Select different assets.')
+  const candidates = selected.map((h, index) => {
+    const available = units(h.available) - (h.code === 'XLM' ? fee : 0n)
+    if (available <= 0n)
+      throw Error(
+        'Insufficient available ' + h.code + ' after reserves and fees.',
+      )
+    const cash = h.code === 'USDC'
+    return {
+      h,
+      index,
+      available,
+      cash,
+      low: 1n,
+      high: cash ? available : total,
+      hint: h.maxUsdc ? units(h.maxUsdc) : 0n,
+      failed: false,
+    }
   })
-  if (remaining) throw Error(insufficient)
-  return Promise.all(
-    candidates.map(async ({ h, available, offer }, i) => {
-      const asset = h.code,
-        target = allocations[i],
-        amount = decimal(target)
-      if (asset === 'USDC') return { asset, amount }
-      const final =
-        target === remainder && offer ? offer : await quote(h, amount)
-      const cost = units(final.amount)
-      if (!cost || cost > available) throw Error(insufficient)
-      let capStroops =
-        bps > 0n ? cost + (cost * bps + 9999n) / 10000n : cost
-      if (capStroops > available) capStroops = available
-      return {
-        asset,
-        amount,
-        cap: decimal(capStroops),
-        ...(h.issuer ? { assetIssuer: h.issuer } : {}),
-        ...(final.path?.length ? { path: final.path } : {}),
-      }
-    }),
-  )
+  let noDepth = false
+  // Each round must produce an exact split within the known feasible bounds.
+  // Try constrained legs first and move the difference onto the others.
+  // The strict-send estimate is only a hint. Every allocation is verified
+  // with an exact strict-receive quote, including the final round.
+  for (let round = 0; round < 10; round++) {
+    let remaining = total
+    const ordered = [...candidates].sort(
+      (a, b) =>
+        Number(b.failed) - Number(a.failed) ||
+        Number(b.cash) - Number(a.cash) ||
+        Number(!!b.hint) - Number(!!a.hint),
+    )
+    const targets = new Array<bigint>(selected.length)
+    for (const [i, c] of ordered.entries()) {
+      const later = ordered.slice(i + 1)
+      const minimum = remaining - later.reduce((s, l) => s + l.high, 0n)
+      const maximum = remaining - later.reduce((s, l) => s + l.low, 0n)
+      const low = minimum > c.low ? minimum : c.low
+      const high = maximum < c.high ? maximum : c.high
+      if (high < low) throw Error(noDepth ? liquidity : insufficient)
+      let target = remaining / BigInt(later.length + 1)
+      if (c.failed)
+        target = c.hint >= low && c.hint <= high ? c.hint : midpoint(low, high)
+      else if (c.cash && c.available < total) target = c.available
+      else if (c.hint && c.hint < target) target = c.hint
+      if (target < low) target = low
+      if (target > high) target = high
+      targets[c.index] = target
+      remaining -= target
+    }
+    if (remaining) throw Error(insufficient)
+    const legs = await Promise.all(
+      candidates.map(async (c) => {
+        const { h, available, index } = c
+        const asset = h.code,
+          target = targets[index],
+          amount = decimal(target)
+        if (c.cash) return { asset, amount }
+        let offer
+        try {
+          offer = await quote(h, amount)
+        } catch (error) {
+          if (error instanceof QuoteUnavailable) throw error
+          noDepth = true
+          c.failed = true
+          c.high = target - 1n
+          c.hint = 0n
+          return null
+        }
+        const cost = units(offer.amount)
+        if (cost <= 0n) throw Error('Invalid ' + asset + ' quote.')
+        if (cost > available) {
+          c.failed = true
+          c.high = target - 1n
+          c.hint = (target * available) / cost
+          return null
+        }
+        c.low = target
+        c.failed = false
+        c.hint = 0n
+        const buffered = cost + (cost * bps + 9999n) / 10000n
+        return {
+          asset,
+          amount,
+          cap: decimal(buffered < available ? buffered : available),
+          ...(h.issuer ? { assetIssuer: h.issuer } : {}),
+          ...(offer.path?.length ? { path: offer.path } : {}),
+        }
+      }),
+    )
+    if (legs.every((leg) => leg !== null)) return legs
+  }
+  throw Error(noDepth ? liquidity : insufficient)
 }

@@ -1,3 +1,9 @@
+import {
+  summaryQuery,
+  formatSummary,
+  slots,
+  payerPath,
+} from '../service/reporting.mjs'
 import { retention } from '../service/retention.mjs'
 import { getNetwork } from '../service/network.mjs'
 import { createHash } from './crypto.mjs'
@@ -61,6 +67,18 @@ export async function checkKey(env) {
   return !!row.initialized
 }
 
+export async function merchantSummary(db, merchant, ts) {
+  const row = await sql(
+    db,
+    summaryQuery(db.dialect || 'd1'),
+    netId(),
+    merchant,
+    ts,
+    ts + 900,
+  ).first()
+  return formatSummary(row, ts)
+}
+
 export async function readOrders(db, intent) {
   const { id, merchant, reference, action } = intent
   const net = netId()
@@ -71,14 +89,30 @@ export async function readOrders(db, intent) {
       !/^G[A-Z2-7]{55}$/.test(intent.payer)
     )
       return []
-    return (
-      await sql(
-        db,
-        'SELECT version,payload FROM crew_order WHERE network=? AND payload LIKE ? ORDER BY rowid DESC LIMIT 100',
-        net,
-        '%"' + intent.payer + '"%',
-      ).all()
-    ).results.reverse()
+    const { before, payer, offset = 0 } = intent
+    if (
+      before !== undefined &&
+      (typeof before !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(before))
+    )
+      return []
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000)
+      return []
+    const pg = db.dialect === 'postgres'
+    const predicate = pg
+      ? "((payload::json #>> '{crew,0,body}')::jsonb -> 'shares') @> ?::jsonb"
+      : slots.map((i) => payerPath(i, true) + '=?').join(' OR ')
+    const result = await sql(
+      db,
+      `SELECT version,payload FROM crew_order WHERE network=? AND (${predicate})
+        AND json_extract(payload,'$.orders[0].terms')!='purged'
+        ${before ? 'AND rowid < (SELECT rowid FROM crew_order WHERE network=? AND id=?)' : ''}
+        ORDER BY rowid DESC LIMIT 31 OFFSET ?`,
+      net,
+      ...(pg ? [JSON.stringify([{ address: payer }])] : slots.map(() => payer)),
+      ...(before ? [net, before] : []),
+      offset,
+    ).all()
+    return result.results.reverse()
   }
   if (['history', 'recover', 'issue'].includes(action)) {
     if (typeof merchant !== 'string') return []

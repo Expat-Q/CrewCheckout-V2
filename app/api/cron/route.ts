@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   try {
     const env = environment()
     if (env) {
-      const report = await recover(env)
+      const report = await recover(env, true)
       const ok = !report.errors && !report.stale
       return Response.json(
         { ok, ...report },

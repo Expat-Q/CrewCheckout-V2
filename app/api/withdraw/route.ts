@@ -3,10 +3,12 @@ import {
   StrKey,
   Transaction,
   TransactionBuilder,
+  xdr,
 } from '@stellar/stellar-sdk/base'
 import { canUsePayments, unavailable } from '../../../service/deployment.mjs'
 import { getNetwork, runWithNetwork } from '../../../service/network.mjs'
-import { recommendedFee } from '../../../service/stellar.mjs'
+import { paymentOutcome } from '../../../service/payment-outcome.mjs'
+import { recommendedFee, horizon } from '../../../service/stellar.mjs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -50,6 +52,104 @@ async function readJsonBody(req: Request, maxBytes = 4096) {
   return JSON.parse(raw + decode.decode())
 }
 
+// A timeout (or a missing transaction record) cannot prove a transfer failed.
+// Only clear a missing transfer once its sequence is still unused after expiry.
+async function withdrawalStatus(
+  address: string,
+  hash: string,
+  sequence: string,
+  maxTime: number,
+) {
+  const receipt = await horizon('/transactions/' + hash, { missing: true })
+  if (receipt) {
+    const envelope = TransactionBuilder.fromXDR(
+      receipt.envelope_xdr,
+      getNetwork().passphrase,
+    )
+    const tx =
+      envelope instanceof Transaction ? envelope : envelope.innerTransaction
+    if (
+      Buffer.from(envelope.hash()).toString('hex') !== receipt.hash ||
+      Buffer.from(tx.hash()).toString('hex') !== hash ||
+      tx.source !== address ||
+      receipt.source_account !== address ||
+      tx.sequence !== sequence ||
+      receipt.source_account_sequence !== sequence ||
+      Number(tx.timeBounds?.maxTime) !== maxTime ||
+      !Number.isSafeInteger(receipt.ledger) ||
+      receipt.ledger <= 0
+    )
+      return 'pending'
+    const { result, fee_charged } = xdr.TransactionResult.fromXDR(
+      receipt.result_xdr,
+      'base64',
+    ).toJSON() as { result: unknown; fee_charged: string }
+    if (
+      tx.operations.length !== 1 ||
+      tx.operations[0].type !== 'payment' ||
+      receipt.fee_charged !== fee_charged
+    )
+      return 'pending'
+    const outcome = paymentOutcome(
+      result,
+      hash,
+      !(envelope instanceof Transaction),
+      1,
+    )
+    return outcome && receipt.successful === (outcome === 'settled')
+      ? outcome
+      : 'pending'
+  }
+  if (now() <= maxTime) return 'pending'
+  const ledger = (await horizon('/ledgers?limit=1&order=desc'))._embedded
+    ?.records?.[0]
+  if (
+    !Number.isSafeInteger(ledger?.sequence) ||
+    ledger.sequence <= 0 ||
+    !(Date.parse(ledger.closed_at) > maxTime * 1000)
+  )
+    return 'pending'
+  const snapshotLedger: { value?: number } = {}
+  const account = await horizon('/accounts/' + address, { snapshotLedger })
+  if (
+    account?.account_id !== address ||
+    !Number.isSafeInteger(snapshotLedger.value) ||
+    Number(snapshotLedger.value) < ledger.sequence
+  )
+    return 'pending'
+  if (account.sequence === String(BigInt(sequence) - 1n)) return 'expired'
+  // Another wallet operation may already have consumed this sequence.
+  const records = (
+    await horizon(
+      '/accounts/' +
+        address +
+        '/transactions?include_failed=true&order=desc&limit=200',
+    )
+  )._embedded?.records
+  for (const row of records ?? []) {
+    if (
+      row.source_account_sequence !== sequence ||
+      row.source_account !== address ||
+      !Number.isSafeInteger(row.ledger) ||
+      row.ledger <= 0
+    )
+      continue
+    const other = TransactionBuilder.fromXDR(
+      row.envelope_xdr,
+      getNetwork().passphrase,
+    )
+    const inner = other instanceof Transaction ? other : other.innerTransaction
+    if (
+      Buffer.from(other.hash()).toString('hex') === row.hash &&
+      inner.source === address &&
+      inner.sequence === sequence &&
+      Buffer.from(inner.hash()).toString('hex') !== hash
+    )
+      return 'expired'
+  }
+  return 'pending'
+}
+
 export async function POST(req: Request) {
   if (!canUsePayments()) return unavailable()
   return runWithNetwork(req, async () => {
@@ -81,7 +181,10 @@ export async function POST(req: Request) {
     if (typeof address !== 'string' || !StrKey.isValidEd25519PublicKey(address))
       return reply({ error: 'Valid Stellar address required.' }, 400)
     if (!allowRate(address))
-      return reply({ error: 'Too many wallet requests. Try again in a minute.' }, 429)
+      return reply(
+        { error: 'Too many wallet requests. Try again in a minute.' },
+        429,
+      )
 
     if (data.action === 'prepare') {
       try {
@@ -158,7 +261,9 @@ export async function POST(req: Request) {
               balance: b.balance,
             }),
           )
-        const payJson = payRes?.ok ? await payRes.json().catch(() => null) : null
+        const payJson = payRes?.ok
+          ? await payRes.json().catch(() => null)
+          : null
         const recent = (payJson?._embedded?.records || []).map(
           (p: {
             id: string
@@ -201,6 +306,27 @@ export async function POST(req: Request) {
       }
     }
 
+    if (data.action === 'status') {
+      const { hash, sequence, maxTime } = data
+      if (
+        typeof hash !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(hash) ||
+        typeof sequence !== 'string' ||
+        !/^[1-9][0-9]{0,18}$/.test(sequence) ||
+        !Number.isSafeInteger(maxTime) ||
+        maxTime <= 0
+      )
+        return reply({ error: 'Invalid withdrawal reference.' }, 400)
+      try {
+        return reply({
+          hash,
+          status: await withdrawalStatus(address, hash, sequence, maxTime),
+        })
+      } catch {
+        return reply({ hash, status: 'pending' }, 202)
+      }
+    }
+
     if (data.action === 'submit') {
       const signed = data?.signed
       if (typeof signed !== 'string' || signed.length > 4096)
@@ -208,7 +334,9 @@ export async function POST(req: Request) {
       try {
         const tx = TransactionBuilder.fromXDR(signed, net.passphrase)
         const op = tx instanceof Transaction ? tx.operations[0] : null
-        const maxTime = Number(tx instanceof Transaction ? tx.timeBounds?.maxTime : 0)
+        const maxTime = Number(
+          tx instanceof Transaction ? tx.timeBounds?.maxTime : 0,
+        )
         if (
           !(tx instanceof Transaction) ||
           tx.source !== address ||
@@ -226,29 +354,20 @@ export async function POST(req: Request) {
           )
         )
           return reply(
-            { error: 'Withdrawals must be a valid, signed single payment transaction.' },
+            {
+              error:
+                'Withdrawals must be a valid, signed single payment transaction.',
+            },
             400,
           )
-        const res = await fetch(net.horizonUrl + '/transactions', {
-          method: 'POST',
+        const hash = Buffer.from(tx.hash()).toString('hex')
+        // Even a lost response is recoverable through the same receipt lookup.
+        await horizon('/transactions', {
           body: new URLSearchParams({ tx: signed }),
-          cache: 'no-store',
-          redirect: 'manual',
-          signal: AbortSignal.timeout(22000),
-        })
-        const result = await res.json().catch(() => null)
-        if (res.ok && result?.successful)
-          return reply({ ok: true, hash: result.hash })
-        return reply(
-          {
-            error:
-              result?.extras?.result_codes?.operations?.[0] ||
-              'Withdrawal failed on ' + net.label + '.',
-          },
-          422,
-        )
+        }).catch(() => null)
+        return reply({ hash, status: 'pending' }, 202)
       } catch {
-        return reply({ error: 'Could not submit withdrawal.' }, 503)
+        return reply({ error: 'Invalid signed transaction.' }, 400)
       }
     }
 

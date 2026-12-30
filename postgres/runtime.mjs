@@ -1,4 +1,8 @@
-import { canUseMainnet, canUsePayments, canUseTestnet } from '../service/deployment.mjs'
+import {
+  canUseMainnet,
+  canUsePayments,
+  canUseTestnet,
+} from '../service/deployment.mjs'
 import { runWithNetworkMode } from '../service/network.mjs'
 import { database } from './database.mjs'
 import { budget, checkKey, now, sql } from '../edge/storage.mjs'
@@ -35,7 +39,7 @@ export async function checkout(env, data, origin, cookie) {
 }
 
 // Reserve time for a final in-flight Horizon lookup and durable write.
-export async function recover(env) {
+export async function recover(env, scheduled = false) {
   const deadline = Date.now() + 20000
   const useTestnet = canUseTestnet()
   const useMainnet = canUseMainnet()
@@ -50,7 +54,27 @@ export async function recover(env) {
     }
   }
   const mode = useMainnet ? 'mainnet' : 'testnet'
-  return runWithNetworkMode(mode, () => sweep(env, deadline))
+  return runWithNetworkMode(mode, async () => {
+    const report = await sweep(env, deadline)
+    // Scheduled calls can drain up to four pages. Visits stay cheap. Leases
+    // and optimistic revisions are shared by both paths and browser polls.
+    let batch = report
+    for (
+      let page = 1;
+      scheduled &&
+      page < 4 &&
+      batch.examined === 25 &&
+      !report.errors &&
+      Date.now() < deadline;
+      page++
+    ) {
+      batch = await sweep(env, deadline)
+      report.examined += batch.examined
+      report.errors += batch.errors
+      report.stale = batch.stale
+    }
+    return report
+  })
 }
 
 export async function visitSweep(env) {

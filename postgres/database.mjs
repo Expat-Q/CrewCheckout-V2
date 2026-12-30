@@ -40,7 +40,7 @@ export function database(url) {
   })
   pool.on('error', () => console.error('Idle PostgreSQL connection lost'))
   let ready
-  async function install() {
+  async function installBase() {
     const { rows } = await pool.query(
       "SELECT to_regclass('crew_schema_v3') IS NOT NULL AS v3, to_regclass('crew_schema_v1') IS NOT NULL AS v1",
     )
@@ -116,6 +116,19 @@ export function database(url) {
     await pool.query(schema)
   }
 
+  async function install() {
+    await installBase()
+    const { rows } = await pool.query(
+      "SELECT to_regclass('crew_payer_shares') IS NOT NULL AS installed",
+    )
+    if (!rows[0].installed)
+      await pool.query(`
+      SELECT pg_advisory_xact_lock(720941454);
+      CREATE INDEX IF NOT EXISTS crew_payer_shares ON crew_order USING gin
+        (((payload::json #>> '{crew,0,body}')::jsonb -> 'shares') jsonb_path_ops);
+    `)
+  }
+
   function prepare(query, values = []) {
     async function execute() {
       ready ??= install().catch((error) => {
@@ -145,5 +158,5 @@ export function database(url) {
       }),
     }
   }
-  return { prepare, close: () => pool.end() }
+  return { dialect: 'postgres', prepare, close: () => pool.end() }
 }

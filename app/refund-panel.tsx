@@ -268,7 +268,10 @@ export function RefundPanel({
                   placeholder="0.00"
                   inputMode="decimal"
                   maxLength={20}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => {
+                    setError('')
+                    setAmount(e.target.value)
+                  }}
                   disabled={disabled}
                 />
               </label>
@@ -294,7 +297,8 @@ export function RefundPanel({
                 disabled={disabled || !valid}
                 onClick={() => run(false)}
               >
-                {stage || 'Review refund'}
+                {stage ||
+                  (error ? 'Recheck and review refund' : 'Review refund')}
               </button>
               <button
                 type="button"

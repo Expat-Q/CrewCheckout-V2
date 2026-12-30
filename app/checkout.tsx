@@ -279,6 +279,8 @@ function Welcome({
 type MerchantSummary = {
   confirmedCount: number
   confirmedUsdc: string
+  refundedUsdc?: string
+  netUsdc?: string
   awaitingConfirmation: number
   needsReview: number
   awaitingDelivery: number
@@ -301,11 +303,12 @@ function Overview({
   busy: boolean
 }) {
   const paid = orders.filter((o) => o.status === 'settled' && !o.uncertain)
-  const total = summary
-    ? units(summary.confirmedUsdc)
-    : paid.reduce((sum, o) => sum + units(o.total), 0n)
   const confirmedCount = summary ? summary.confirmedCount : paid.length
-  const [whole, fraction = ''] = decimal(total).split('.')
+  // An aggregate can exceed the per-transaction Stellar amount limit.
+  const gross =
+    summary?.confirmedUsdc ??
+    decimal(paid.reduce((sum, o) => sum + units(o.total), 0n))
+  const [whole, fraction = ''] = gross.split('.')
   const groups = [
     {
       label: 'ready for delivery',
@@ -372,6 +375,13 @@ function Overview({
                 ? 'Latest ' + orders.length + ' orders'
                 : 'All orders'}{' '}
             including archived · before refunds
+            {summary?.netUsdc && summary.refundedUsdc !== '0' && (
+              <>
+                <br />
+                Refunded {summary.refundedUsdc} USDC · Net {summary.netUsdc}{' '}
+                USDC
+              </>
+            )}
             {summary && summary.awaitingDelivery > 0
               ? ' · ' + summary.awaitingDelivery + ' awaiting delivery'
               : ''}
@@ -967,6 +977,7 @@ function activityStatus(a: PayerActivity) {
 }
 function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
   const [listed, setOwner] = useState('')
+  const [cursor, setCursor] = useState<string | null>(null)
   const [items, setItems] = useState<PayerActivity[]>([])
   const [filter, setFilter] = useState('All')
   const [busy, setBusy] = useState(false)
@@ -981,11 +992,12 @@ function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
       if (listed) {
         setOwner('')
         setItems([])
+        setCursor(null)
       }
     }
   }, [addr, listed])
 
-  async function load(mode: 'verify' | 'session') {
+  async function load(mode: 'verify' | 'session' | 'more') {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
@@ -993,14 +1005,24 @@ function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
     try {
       const payer = addr || (await connect())
       if (!payer) return
-      const payload = { payer, offset: 0 }
+      const payload =
+        mode === 'more' && cursor ? { payer, before: cursor } : { payer }
       const result =
         mode === 'verify'
           ? await authorized('activity', payload, payer)
           : await call('activity', payload)
       if (current.current && current.current !== payer) return
       setOwner(payer)
-      setItems(result.items || [])
+      setCursor(result.nextCursor ?? null)
+      setItems((existing) => {
+        const page: PayerActivity[] = result.items || []
+        if (mode !== 'more') return page
+        return Array.from(
+          new Map(
+            [...existing, ...page].map((item) => [item.id, item]),
+          ).values(),
+        )
+      })
     } catch (e) {
       setFailure((e as Error).message)
     } finally {
@@ -1017,6 +1039,7 @@ function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
         if (active) {
           setOwner(addr)
           setItems(r.items || [])
+          setCursor(r.nextCursor ?? null)
         }
       })
       .catch(() => {})
@@ -1166,6 +1189,15 @@ function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
                   )
                 })}
               </div>
+            )}
+            {cursor && (
+              <button
+                className="sub"
+                disabled={busy}
+                onClick={() => void load('more')}
+              >
+                {busy ? 'Loading…' : 'Load older payments'}
+              </button>
             )}
           </>
         )}

@@ -157,6 +157,7 @@ import {
 } from './refunds.mjs'
 const fullyRefunded = (o) =>
   !!o.refunded && units(o.refunded) === units(o.total)
+import { summaryQuery, formatSummary, slots, payerPath } from './reporting.mjs'
 import { retention } from './retention.mjs'
 const stale = 'Checkout changed. Refresh and try again.'
 const denied = 'This checkout link is invalid.'
@@ -213,6 +214,11 @@ export function createStore(
       id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, ledger INTEGER NOT NULL
     );
   `)
+  if (!file?.data)
+    for (const i of slots)
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS crew_payer_${i} ON crew(${payerPath(i)})`,
+      )
   const read = db.prepare('SELECT * FROM crew WHERE id=?')
   const update =
     db.prepare(`UPDATE crew SET revision=revision+1,auth=?,body=?,signatures=?,hash=?,activeSource=?,nextPoll=?
@@ -555,67 +561,32 @@ export function createStore(
       })
   }
   function summary(merchant) {
-    const rows = db
-      .prepare(
-        "SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.merchant=? AND m.terms!='purged'",
-      )
-      .all(wallet(merchant))
-    let confirmedStroops = 0n
-    let confirmedCount = 0
-    let awaitingConfirmation = 0
-    let needsReview = 0
-    let awaitingDelivery = 0
-    let activeLinks = 0
-    let expiringSoon = 0
-    let completed = 0
+    const address = wallet(merchant)
     const ts = now()
-    for (const record of rows) {
-      const row = unpack(record)
-      expire(row)
-      const o = row.o
-      const uncertain = !!inFlight(o)
-      if (o.escalated) needsReview++
-      if (uncertain) {
-        awaitingConfirmation++
-      } else if (o.status === 'settled') {
-        confirmedCount++
-        try {
-          confirmedStroops += units(o.total)
-        } catch {}
-        if (o.delivered) completed++
-        else if (!refundActive(o) && !fullyRefunded(o)) awaitingDelivery++
-      } else if (
-        ['allocating', 'open', 'signing'].includes(o.status) &&
-        (o.maxTime ?? o.expires) > ts
-      ) {
-        activeLinks++
-        if ((o.maxTime ?? o.expires) - ts <= 900) expiringSoon++
-      }
-    }
-    const whole = (confirmedStroops / 10_000_000n).toString()
-    const frac = (confirmedStroops % 10_000_000n)
-      .toString()
-      .padStart(7, '0')
-      .replace(/0+$/, '')
-    return {
-      confirmedCount,
-      confirmedUsdc: frac ? whole + '.' + frac : whole,
-      awaitingConfirmation,
-      needsReview,
-      awaitingDelivery,
-      activeLinks,
-      expiringSoon,
-      completed,
-      updatedAt: ts,
-    }
+    if (file?.data) return provider.summary?.(address, ts)
+    return formatSummary(
+      db.prepare(summaryQuery()).get(address, ts, ts + 900),
+      ts,
+    )
   }
-  function activity(payerAddress, offset = 0, limit = 30) {
+  function activity(payerAddress, offset = 0, limit = 30, before) {
     const payer = wallet(payerAddress)
-    const rows = db
-      .prepare(
-        "SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.terms!='purged' ORDER BY m.rowid DESC LIMIT 200",
-      )
-      .all()
+    // Hosted snapshots are already scoped and paginated in readOrders.
+    const rows = file?.data
+      ? file.data.crew.slice().reverse()
+      : db
+          .prepare(
+            `SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id
+          WHERE m.terms!='purged' AND (${slots.map((i) => payerPath(i) + '=?').join(' OR ')})
+          ${before ? 'AND m.rowid < (SELECT rowid FROM crew_orders WHERE id=?)' : ''}
+          ORDER BY m.rowid DESC LIMIT ? OFFSET ?`,
+          )
+          .all(
+            ...slots.map(() => payer),
+            ...(before ? [before] : []),
+            limit,
+            offset,
+          )
     const matches = []
     for (const record of rows) {
       const row = unpack(record)
@@ -677,7 +648,7 @@ export function createStore(
         invite: token,
       })
     }
-    return matches.slice(offset, offset + limit)
+    return matches
   }
   function view({ o, me, revision }, token) {
     if (!token) return // The background worker has no user session.

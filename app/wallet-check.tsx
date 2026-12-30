@@ -32,15 +32,23 @@ export function SetupSteps({
         <ol>
           <li>
             Unlock{' '}
-            <a href="https://varialwallet.com/" target="_blank" rel="noreferrer">
+            <a
+              href="https://varialwallet.com/"
+              target="_blank"
+              rel="noreferrer"
+            >
               Varial
             </a>{' '}
             and switch to <b>Stellar Mainnet</b>.
           </li>
-          <li>Hold at least <b>2 XLM</b> for reserves and network fees.</li>
           <li>
-            {payer ? 'Paying in XLM or another token? Skip this. ' : ''}Click{' '}
-            <b>Enable USDC</b> (or add issuer below):
+            Hold at least <b>2 XLM</b> for reserves and network fees.
+          </li>
+          <li>
+            {payer
+              ? 'Optional for other payment assets. Needed to receive USDC refunds. '
+              : ''}
+            Click <b>Enable USDC</b> (or add issuer below):
             <code>{MAINNET_USDC_ISSUER}</code>
             <CopyButton value={MAINNET_USDC_ISSUER} label="Copy issuer" />
           </li>
@@ -70,8 +78,10 @@ export function SetupSteps({
           ).
         </li>
         <li>
-          {payer ? 'Paying in XLM or another token? Skip this. ' : ''}Click{' '}
-          <b>Enable USDC</b> (or add issuer below):
+          {payer
+            ? 'Optional for other payment assets. Needed to receive USDC refunds. '
+            : ''}
+          Click <b>Enable USDC</b> (or add issuer below):
           <code>{issuer}</code>
           <CopyButton value={issuer} label="Copy issuer" />
         </li>
@@ -227,7 +237,7 @@ async function setupWallet(address: string, fund: boolean) {
     throw Error('Approval differs from the requested setup. Nothing sent.')
   await setupRequest('submit', address, signed.signedTxXdr)
 }
-function WalletAction({
+export function WalletAction({
   address,
   fund,
   refresh,
@@ -330,7 +340,8 @@ export function WalletCheck(
   const payer = asset !== 'receive'
   const hasPrice = units(amount) > 0n
   const ready =
-    address && (asset === 'receive' || asset === 'USDC' || units(cap || '') > 0n)
+    address &&
+    (asset === 'receive' || asset === 'USDC' || units(cap || '') > 0n)
   const query = JSON.stringify({
     ...data,
     amount: !payer && !hasPrice ? '0.0000002' : amount,
@@ -405,11 +416,13 @@ export function WalletCheck(
           }}
         />
       )}
-      {address && !isMainnet && current?.error.includes('more testnet USDC') && (
-        <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
-          Get test USDC from Circle ↗
-        </a>
-      )}
+      {address &&
+        !isMainnet &&
+        current?.error.includes('more testnet USDC') && (
+          <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
+            Get test USDC from Circle ↗
+          </a>
+        )}
       <div className="walletLinks">
         {connect && !address && (
           <button
@@ -446,5 +459,65 @@ export function WalletCheck(
         <SetupSteps payer={payer} mode={isMainnet ? 'mainnet' : 'testnet'} />
       </details>
     </div>
+  )
+}
+
+// Only fetch when the buyer asks. The merchant rechecks the actual allocation
+// separately before preparing and signing a refund.
+export function RefundWallet({
+  address,
+  amount,
+}: {
+  address: string
+  amount: string
+}) {
+  const [status, setStatus] = useState('')
+  async function check() {
+    setStatus('checking')
+    try {
+      const response = await fetch(
+        '/api/wallet-assets?' + new URLSearchParams({ address, amount }),
+        {
+          headers: networkHeaders(),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(15000),
+        },
+      )
+      if (!response.ok) throw Error()
+      const { refundReadiness } = await response.json()
+      setStatus(refundReadiness || 'unknown')
+    } catch {
+      setStatus('unknown')
+    }
+  }
+  return (
+    <details className="assetInfo">
+      <summary>Receiving a refund?</summary>
+      <p>
+        Refunds go to your original wallet ({short(address)}) in test USDC.
+        Check that it can receive up to {amount} USDC.
+      </p>
+      <div role="status">
+        {status === 'ready' &&
+          'This wallet is ready. Ask the seller to recheck the refund.'}
+        {status === 'memo' &&
+          'This wallet requires a memo. Contact the seller because automatic refunds are unavailable.'}
+        {status === 'limit' &&
+          'Raise your USDC receiving limit in your wallet, then check again.'}
+        {status === 'unknown' &&
+          'Unable to check this wallet. Try again shortly.'}
+        {status === 'trustline' && (
+          <WalletAction address={address} fund={false} refresh={check} />
+        )}
+      </div>
+      <button
+        type="button"
+        disabled={status === 'checking'}
+        className="text violet"
+        onClick={check}
+      >
+        {status === 'checking' ? 'Checking…' : 'Check refund eligibility'}
+      </button>
+    </details>
   )
 }

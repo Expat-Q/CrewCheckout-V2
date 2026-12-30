@@ -1,6 +1,6 @@
 import { CombineAssets } from './combine-assets'
 import type { Leg } from './core'
-import { WalletCheck } from './wallet-check'
+import { WalletAction, WalletCheck } from './wallet-check'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { ArrowRight, Check, RefreshCw, Wallet } from 'lucide-react'
 import {
@@ -89,6 +89,8 @@ export function Payment({
     restored?.assetIssuer,
   )
   const [routePath, setRoutePath] = useState<Selection['path']>([])
+  const [refundCheck, setRefundCheck] = useState('')
+  const [reloadAssets, refreshAssets] = useState(0)
   const [walletAssets, setWalletAssets] = useState<WalletAsset[]>([])
   const [combined, setCombined] = useState(false)
   const [estimate, rate] = useState(sample ? decimal(cost) : '')
@@ -135,6 +137,7 @@ export function Payment({
   }, [choiceKey, asset, assetIssuer, cap])
   // Automatically discover any payable Stellar tokens held in the connected wallet.
   useEffect(() => {
+    setRefundCheck('')
     if (demo || !addr || locked) {
       setWalletAssets([])
       setCombined(false)
@@ -151,12 +154,14 @@ export function Payment({
     )
       .then((r) => (r.ok ? r.json() : { assets: [] }))
       .then((d) => {
-        if (!ctrl.signal.aborted && Array.isArray(d.assets))
+        if (!ctrl.signal.aborted && Array.isArray(d.assets)) {
           setWalletAssets(d.assets)
+          setRefundCheck(d.refundReadiness || '')
+        }
       })
       .catch(() => {})
     return () => ctrl.abort()
-  }, [demo, addr, locked, mine.amount])
+  }, [demo, addr, locked, mine.amount, reloadAssets])
   const quote = useCallback(async () => {
     warn('')
     setBusy(true)
@@ -204,7 +209,7 @@ export function Payment({
   const canCombine =
     !demo && !isMainnet && !walletNeeded && holdings.length >= 2
   const extraTokens = walletAssets.filter(
-    (a) => a.code !== 'USDC' && a.code !== 'XLM',
+    (a) => a.code !== 'USDC' && a.code !== 'XLM' && !!a.estimate,
   )
   const currencyChoices: Array<{ code: string; issuer?: string }> = [
     { code: 'USDC' },
@@ -213,6 +218,41 @@ export function Payment({
   ]
   return (
     <>
+      {!demo && !isMainnet && (
+        <div className="fine" role="status">
+          Refunds go to your original wallet in test USDC, even if you pay with
+          another asset.
+          {refundCheck === 'memo' &&
+            ' Your wallet requires a memo, so automatic group refunds are unavailable. Contact the seller before paying.'}
+          {refundCheck === 'limit' &&
+            ' Increase your USDC receiving limit to allow a full refund.'}
+          {refundCheck === 'trustline' && ' Enable USDC to receive a refund.'}
+          {addr &&
+            !walletNeeded &&
+            refundCheck === 'trustline' &&
+            (combined || converted) && (
+              <details>
+                <summary>Enable USDC for refunds</summary>
+                <WalletAction
+                  key={addr}
+                  address={addr}
+                  fund={false}
+                  refresh={() => refreshAssets((n) => n + 1)}
+                />
+              </details>
+            )}
+          {refundCheck && refundCheck !== 'ready' && (
+            <button
+              type="button"
+              className="text"
+              disabled={disabled || busy}
+              onClick={() => refreshAssets((n) => n + 1)}
+            >
+              Recheck refund eligibility
+            </button>
+          )}
+        </div>
+      )}
       {!demo && view.shares.length > 1 && (
         <details className="wrongShare">
           <summary>This isn’t my share</summary>
@@ -268,6 +308,11 @@ export function Payment({
               }}
             >
               {selected && !combined && <Check />}Pay in {c.code}
+              {c.issuer &&
+                currencyChoices.some(
+                  (other) => other.code === c.code && other.issuer !== c.issuer,
+                ) &&
+                ' · ' + c.issuer.slice(0, 5) + '…' + c.issuer.slice(-5)}
             </button>
           )
         })}
