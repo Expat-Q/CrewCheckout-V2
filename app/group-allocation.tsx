@@ -595,7 +595,7 @@ export function Allocation({
             ? 'You pay'
             : (rows.find((r) => r.id === fee)?.name.trim() ||
                 'The selected payer') + ' pays'}{' '}
-        up to {decimal(BigInt(rows.length * 100))} XLM on top of{' '}
+        up to {decimal(BigInt(rows.length * 300))} XLM on top of{' '}
         {self === fee && fee !== -1 ? 'your' : 'their'} share.
         {fee !== -1 && fee !== self && ' Ask for their agreement.'}
       </small>

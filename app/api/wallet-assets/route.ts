@@ -12,6 +12,7 @@ type HorizonBalance = {
   asset_issuer?: string
   balance: string
   is_authorized?: boolean
+  selling_liabilities?: string
 }
 
 type HorizonPath = {
@@ -30,136 +31,176 @@ type HorizonPath = {
 export async function GET(req: Request) {
   if (!canUsePayments()) return unavailable()
   return runWithNetwork(req, async () => {
-  const site = req.headers.get('sec-fetch-site')
-  if (site && site !== 'same-origin' && site !== 'none')
-    return Response.json({ error: 'Forbidden.' }, { status: 403 })
+    const site = req.headers.get('sec-fetch-site')
+    if (site && site !== 'same-origin' && site !== 'none')
+      return Response.json({ error: 'Forbidden.' }, { status: 403 })
 
-  const params = new URL(req.url).searchParams
-  const address = params.get('address') || ''
-  const amount = params.get('amount') || ''
-  if (
-    !StrKey.isValidEd25519PublicKey(address) ||
-    !/^(0|[1-9]\d{0,11})(\.\d{1,7})?$/.test(amount) ||
-    units(amount) <= 0n
-  )
-    return Response.json(
-      { error: 'Valid Stellar address and amount required.' },
-      { status: 400 },
+    const params = new URL(req.url).searchParams
+    const address = params.get('address') || ''
+    const amount = params.get('amount') || ''
+    if (
+      !StrKey.isValidEd25519PublicKey(address) ||
+      !/^(0|[1-9]\d{0,11})(\.\d{1,7})?$/.test(amount) ||
+      units(amount) <= 0n
     )
+      return Response.json(
+        { error: 'Valid Stellar address and amount required.' },
+        { status: 400 },
+      )
 
-  const net = getNetwork()
-  const headers = { 'Cache-Control': 'no-store' }
-  const destAmount =
-    units(amount) / 10000000n +
-    '.' +
-    String(units(amount) % 10000000n).padStart(7, '0')
+    const net = getNetwork()
+    const headers = { 'Cache-Control': 'no-store' }
+    const destAmount =
+      units(amount) / 10000000n +
+      '.' +
+      String(units(amount) % 10000000n).padStart(7, '0')
 
-  try {
-    const [accRes, pathRes] = await Promise.all([
-      fetch(net.horizonUrl + '/accounts/' + address, {
-        cache: 'no-store',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(10000),
-      }),
-      fetch(
-        net.horizonUrl +
-          '/paths/strict-receive?' +
-          new URLSearchParams({
-            source_account: address,
-            destination_asset_type: 'credit_alphanum4',
-            destination_asset_code: 'USDC',
-            destination_asset_issuer: net.usdcIssuer,
-            destination_amount: destAmount,
-          }),
-        {
+    try {
+      const [accRes, pathRes, ledgerRes] = await Promise.all([
+        fetch(net.horizonUrl + '/accounts/' + address, {
           cache: 'no-store',
           redirect: 'manual',
           signal: AbortSignal.timeout(10000),
-        },
-      ),
-    ])
+        }),
+        fetch(
+          net.horizonUrl +
+            '/paths/strict-receive?' +
+            new URLSearchParams({
+              source_account: address,
+              destination_asset_type: 'credit_alphanum4',
+              destination_asset_code: 'USDC',
+              destination_asset_issuer: net.usdcIssuer,
+              destination_amount: destAmount,
+            }),
+          {
+            cache: 'no-store',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(10000),
+          },
+        ),
+        fetch(net.horizonUrl + '/ledgers?order=desc&limit=1', {
+          cache: 'no-store',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10000),
+        }).catch(() => null),
+      ])
 
-    if (!accRes.ok)
+      if (!accRes.ok) return Response.json({ assets: [] }, { headers })
+
+      const account = (await accRes.json()) as {
+        balances?: HorizonBalance[]
+        subentry_count: number
+        num_sponsoring: number
+        num_sponsored: number
+      }
+      const reserve = ledgerRes?.ok
+        ? (await ledgerRes.json())._embedded?.records?.[0]
+            ?.base_reserve_in_stroops
+        : undefined
+      const value = (s?: string) => (!s || /^0(\.0+)?$/.test(s) ? 0n : units(s))
+      const balances = account.balances || []
+      const pathsData = pathRes.ok
+        ? ((await pathRes.json()) as {
+            _embedded?: { records?: HorizonPath[] }
+          })
+        : {}
+      const records = pathsData._embedded?.records || []
+
+      // Map best (lowest source_amount) strict-receive route per held asset.
+      const bestRoute = new Map<string, HorizonPath>()
+      for (const r of records) {
+        if (units(r.destination_amount) !== units(amount)) continue
+        const key =
+          r.source_asset_type === 'native'
+            ? 'native'
+            : r.source_asset_code + ':' + r.source_asset_issuer
+        const prev = bestRoute.get(key)
+        if (!prev || units(r.source_amount) < units(prev.source_amount))
+          bestRoute.set(key, r)
+      }
+
+      const assets: Array<{
+        code: string
+        issuer?: string
+        balance: string
+        available: string
+        direct: boolean
+        estimate?: string
+        path?: HorizonPath['path']
+      }> = []
+
+      for (const b of balances) {
+        if (b.asset_type === 'liquidity_pool_shares') continue
+        let spendable = value(b.balance) - value(b.selling_liabilities)
+        if (b.asset_type === 'native')
+          spendable = reserve
+            ? spendable -
+              BigInt(reserve) *
+                BigInt(
+                  2 +
+                    account.subentry_count +
+                    account.num_sponsoring -
+                    account.num_sponsored,
+                )
+            : 0n
+        const available =
+          spendable > 0n
+            ? spendable / 10000000n +
+              '.' +
+              String(spendable % 10000000n).padStart(7, '0')
+            : '0'
+        if (b.asset_type === 'native') {
+          const route = bestRoute.get('native')
+          assets.push({
+            code: 'XLM',
+            balance: b.balance,
+            available,
+            direct: false,
+            estimate: route?.source_amount,
+            path: route?.path || [],
+          })
+          continue
+        }
+        if (!b.asset_code || !b.asset_issuer || b.is_authorized === false)
+          continue
+        if (b.asset_code === 'USDC' && b.asset_issuer === net.usdcIssuer) {
+          assets.push({
+            code: 'USDC',
+            issuer: b.asset_issuer,
+            balance: b.balance,
+            available,
+            direct: true,
+          })
+          continue
+        }
+        const key = b.asset_code + ':' + b.asset_issuer
+        const route = bestRoute.get(key)
+        if (
+          !['XLM', 'USDC', 'MULTI'].includes(b.asset_code) &&
+          route &&
+          spendable > 0n
+        ) {
+          assets.push({
+            code: b.asset_code,
+            issuer: b.asset_issuer,
+            balance: b.balance,
+            available,
+            direct: false,
+            estimate: route.source_amount,
+            path: route.path || [],
+          })
+        }
+      }
+
+      // Sort: USDC first, XLM second, then other tokens alphabetically.
+      assets.sort((a, b) => {
+        const rank = (x: string) => (x === 'USDC' ? 0 : x === 'XLM' ? 1 : 2)
+        return rank(a.code) - rank(b.code) || a.code.localeCompare(b.code)
+      })
+
+      return Response.json({ assets }, { headers })
+    } catch {
       return Response.json({ assets: [] }, { headers })
-
-    const account = (await accRes.json()) as { balances?: HorizonBalance[] }
-    const balances = account.balances || []
-    const pathsData = pathRes.ok
-      ? ((await pathRes.json()) as {
-          _embedded?: { records?: HorizonPath[] }
-        })
-      : {}
-    const records = pathsData._embedded?.records || []
-
-    // Map best (lowest source_amount) strict-receive route per held asset.
-    const bestRoute = new Map<string, HorizonPath>()
-    for (const r of records) {
-      if (units(r.destination_amount) !== units(amount)) continue
-      const key =
-        r.source_asset_type === 'native'
-          ? 'native'
-          : r.source_asset_code + ':' + r.source_asset_issuer
-      const prev = bestRoute.get(key)
-      if (!prev || units(r.source_amount) < units(prev.source_amount))
-        bestRoute.set(key, r)
     }
-
-    const assets: Array<{
-      code: string
-      issuer?: string
-      balance: string
-      direct: boolean
-      estimate?: string
-      path?: HorizonPath['path']
-    }> = []
-
-    for (const b of balances) {
-      if (b.asset_type === 'liquidity_pool_shares') continue
-      if (b.asset_type === 'native') {
-        const route = bestRoute.get('native')
-        assets.push({
-          code: 'XLM',
-          balance: b.balance,
-          direct: false,
-          estimate: route?.source_amount,
-          path: route?.path || [],
-        })
-        continue
-      }
-      if (!b.asset_code || !b.asset_issuer || b.is_authorized === false)
-        continue
-      if (b.asset_code === 'USDC' && b.asset_issuer === net.usdcIssuer) {
-        assets.push({
-          code: 'USDC',
-          issuer: b.asset_issuer,
-          balance: b.balance,
-          direct: true,
-        })
-        continue
-      }
-      const key = b.asset_code + ':' + b.asset_issuer
-      const route = bestRoute.get(key)
-      if (route && Number(b.balance) > 0) {
-        assets.push({
-          code: b.asset_code,
-          issuer: b.asset_issuer,
-          balance: b.balance,
-          direct: false,
-          estimate: route.source_amount,
-          path: route.path || [],
-        })
-      }
-    }
-
-    // Sort: USDC first, XLM second, then other tokens alphabetically.
-    assets.sort((a, b) => {
-      const rank = (x: string) => (x === 'USDC' ? 0 : x === 'XLM' ? 1 : 2)
-      return rank(a.code) - rank(b.code) || a.code.localeCompare(b.code)
-    })
-
-    return Response.json({ assets }, { headers })
-  } catch {
-    return Response.json({ assets: [] }, { headers })
-  }
   })
 }

@@ -1,0 +1,22 @@
+.crewSpace .refundPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid #d7dce2;
+  font-size: 14px;
+}
+.crewSpace .refundPanel label,
+.crewSpace .refundRow {
+  display: grid;
+  gap: 6px;
+}
+.crewSpace .refundRow {
+  border-top: 1px solid #d7dce2;
+  padding-top: 10px;
+}
+.crewSpace .refundRow code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}

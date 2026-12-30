@@ -222,12 +222,20 @@ CrewCheckout implements and tests specific safeguards across its payment lifecyc
 
 ## Current Status
 
-**Stellar Mainnet (`/mainnet`) is active on the hosted deployment (`CREW_MAINNET_LIVE=1`), while fresh local clones default to Testnet Sandbox (`CREW_MAINNET_LIVE=0`).** For risk-free testing and judging, use the **Testnet Sandbox** (`/sandbox`) or the **Wallet-Free Demo** (`/#demo/2`).
+**This version is Testnet-only.** Mainnet routes and submissions remain locked even with a stale live flag. Use the Testnet Sandbox (`/sandbox`) or the wallet-free simulation (`/#demo/2`).
+
+### Combine assets and refund a group
+
+A payer can choose **Combine assets** with two or three spendable assets, review the exact limits and sign one shared payment transaction. Joining separately verifies wallet ownership. Conversion depends on available liquidity. Keep enough XLM for reserves and fees. A price increase above a limit stops the whole payment.
+
+After confirmed settlement, the merchant can choose **Start refund**, review a full or partial USDC amount, then sign once. Refunds go to the original wallets in proportion to their remaining refundable shares. Each wallet needs an authorized test USDC trustline with space for its refund, including wallets that paid in XLM. Conversion back to the original payment asset is not included. If a refund is pending, wait for ledger verification before trying again.
+
+To repeat the browser test, start a local sandbox with `CREW_ENVIRONMENT=sandbox`, `CREW_MAINNET_LIVE=0` and run `CHROME_PATH=/path/to/chromium node scripts/combined-testnet.mjs 3000`. It creates disposable Testnet accounts using Friendbot and drives separate browser sessions with SDK test signers. It checks the three payment operations, two proportional refunds and the merchant’s final status after refresh. It requires network access and an available XLM to USDC route.
 
 | Feature | Implementation Status | Verification Status |
 | --- | --- | --- |
 | **Wallet-free demo (`/#demo/2`)** | Implemented (simulated) | Verified in browser (4-stage flow + receipts) |
-| **Stellar Testnet Sandbox (`/sandbox`)** | Implemented | Verified on live Stellar Testnet (`77` automated tests) |
+| **Stellar Testnet Sandbox (`/sandbox`)** | Implemented | Verified on Stellar Testnet |
 | **Multi-wallet atomic settlement** | Implemented (1–5 payers) | Verified on Stellar Testnet & automated tests |
 | **Passkey wallets (`#wallet`)** | Implemented (WebAuthn PRF) | Unit-tested derivation & browser UI; physical-device matrix pending |
 | **Varial extension integration** | Implemented (desktop) | Tested with SDK fixtures & local browser; physical multi-device trial pending |
@@ -235,7 +243,7 @@ CrewCheckout implements and tests specific safeguards across its payment lifecyc
 | **Merchant dashboard & summary** | Implemented (server-wide `BigInt` summary, cursor pagination) | Verified via automated tests |
 | **Payment & sequence-drift recovery** | Implemented (Node supervisor, `/api/cron`, Cloudflare Worker) | Verified via `tests/*.test.mjs` & `npm run test:edge` |
 | **Physical-device cross-wallet checkout** | Pending | Not yet verified across independent physical mobile/desktop devices |
-| **Stellar Mainnet (`/mainnet`)** | **Active on live app** (`CREW_MAINNET_LIVE=1`; `0` locally by default) | Official Circle USDC & dynamic `/fee_stats` configured; independent security review & physical multi-device rehearsal still pending |
+| **Stellar Mainnet (`/mainnet`)** | **Disabled in this release** | Official Circle USDC & dynamic `/fee_stats` configured; independent security review & physical multi-device rehearsal still pending |
 
 ---
 
@@ -263,12 +271,12 @@ Open **`http://localhost:3000`** — click **Try demo** for the wallet-free walk
 | --- | --- | --- |
 | `PORT` | `3000` | Local HTTP port |
 | `CREW_ENVIRONMENT` | `sandbox` | Hosted deployment role (`sandbox`, `mainnet`, or `dual`) |
-| `CREW_MAINNET_LIVE` | `0` | Mainnet guard — keep `0` unless authorized for live Mainnet |
+| `CREW_MAINNET_LIVE` | `0` | Keep disabled. Setting this flag cannot activate this release. |
 | `DATABASE_URL` | *(SQLite)* | Neon PostgreSQL connection string for hosted deployments |
 | `CREW_ORDER_KEY` | *(dev key)* | 64-char hex installation key for order tokens & DB binding |
 | `CRON_SECRET` | *(unset)* | Bearer token for `/api/cron` reconciliation |
 
-#### Run Verification & Automated Tests (77 Tests)
+#### Run Verification & Automated Tests
 
 ```bash
 # TypeScript type check

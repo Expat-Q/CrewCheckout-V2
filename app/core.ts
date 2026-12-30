@@ -7,7 +7,21 @@ import {
   registerPasskey,
   unlockPasskey,
 } from './passkey-wallet'
+export type Leg = {
+  asset: string
+  amount: string
+  assetIssuer?: string
+  cap?: string
+  path?: Array<{
+    asset_type: string
+    asset_code?: string
+    asset_issuer?: string
+  }>
+  spent?: string
+}
 export type Share = {
+  legs?: Leg[]
+  refunded?: string
   needsChange?: boolean
   spent?: string
   joined?: boolean
@@ -18,11 +32,28 @@ export type Share = {
   address?: string
   asset?: string
   assetIssuer?: string
-  path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>
+  path?: Array<{
+    asset_type: string
+    asset_code?: string
+    asset_issuer?: string
+  }>
   cap?: string
   signed?: boolean
 }
 export type View = {
+  refundHistory?: Array<{ amount: string; ledger: number; hash: string }>
+  refunded?: string
+  refund?: {
+    status: 'ready' | 'pending' | 'failed' | 'settled' | 'expired'
+    amount: string
+    hash: string
+    maxTime: number
+    preparedRevision: number
+    unsigned?: string
+    fee: string
+    amounts?: string[]
+    ledger?: number
+  }
   revision?: number
   confirmedAt?: number
   receivedAt?: number
@@ -207,7 +238,9 @@ async function readWallet(request: boolean) {
     const address = getActivePasskeyAddress()
     return {
       address,
-      api: getPasskeyWalletApi(net) as unknown as typeof import('@stellar/varial-sdk'),
+      api: getPasskeyWalletApi(
+        net,
+      ) as unknown as typeof import('@stellar/varial-sdk'),
     }
   }
   const api = await import('@stellar/varial-sdk')
@@ -253,6 +286,40 @@ export async function approve(v: View, expected: string) {
     throw Error('Transaction differs from the reviewed checkout. Do not sign.')
   }
   if (!(tx instanceof sdk.Transaction)) throw Error('Unexpected envelope type')
+  const legs = v.shares.flatMap((share): Array<Leg & { address: string }> => {
+    if (!share.address || !share.asset || !units(share.amount))
+      throw Error('Incomplete share.')
+    const address = share.address
+    if (share.asset !== 'MULTI') {
+      if (share.legs !== undefined) reject()
+      return [{ ...share, address, asset: share.asset }]
+    }
+    const plan = share.legs ?? []
+    if (
+      isMainnet ||
+      plan.length < 2 ||
+      plan.length > 3 ||
+      plan.reduce((total, part) => total + units(part.amount), 0n) !==
+        units(share.amount) ||
+      new Set(
+        plan.map(
+          (part) =>
+            part.asset +
+            ':' +
+            (part.assetIssuer || (part.asset === 'EURC' ? eurcIssuer : '')),
+        ),
+      ).size !== plan.length ||
+      plan.some(
+        (part) =>
+          !part.asset ||
+          part.asset === 'MULTI' ||
+          (['USDC', 'XLM'].includes(part.asset) &&
+            (part.assetIssuer || part.path?.length)),
+      )
+    )
+      reject()
+    return plan.map((part) => ({ ...part, address }))
+  })
   const reviewedHash = tx.hash()
   const hash = Array.from(reviewedHash, (n) =>
     n.toString(16).padStart(2, '0'),
@@ -272,17 +339,19 @@ export async function approve(v: View, expected: string) {
     tx.source !== v.shares[0].address ||
     tx.signatures.length ||
     tx.memo.type !== 'none' ||
+    tx.timeBounds?.minTime !== '0' ||
     Number(tx.timeBounds?.maxTime) !== v.maxTime ||
     !v.maxTime ||
     v.maxTime <= now ||
     v.maxTime > Math.min(v.expires, now + 300) ||
-    tx.operations.length !== v.shares.length ||
-    Number(tx.fee) !== (v.fee ? Number(v.fee) : 100 * v.shares.length) ||
+    tx.operations.length !== legs.length ||
+    (!isMainnet && Number(tx.fee) !== 100 * legs.length) ||
+    Number(tx.fee) !== (v.fee ? Number(v.fee) : 100 * legs.length) ||
     v.shares.reduce((a, s) => a + units(s.amount), 0n) !== units(v.total)
   )
     reject()
   tx.operations.forEach((op, i) => {
-    const s = v.shares[i]
+    const s = legs[i]
     if (op.source !== s.address || !units(s.amount)) reject()
     if (op.type === 'payment') {
       if (
@@ -304,6 +373,15 @@ export async function approve(v: View, expected: string) {
             op.path.length <= 5
       if (
         !sendOk ||
+        s.asset === 'USDC' ||
+        op.path.length !== (s.path?.length ?? 0) ||
+        op.path.some((hop, j) => {
+          const approved = s.path?.[j]
+          return approved?.asset_type === 'native'
+            ? !hop.isNative()
+            : hop.code !== approved?.asset_code ||
+                hop.issuer !== approved?.asset_issuer
+        }) ||
         op.destination !== v.merchant ||
         op.destAsset.code !== 'USDC' ||
         op.destAsset.issuer !== issuer ||

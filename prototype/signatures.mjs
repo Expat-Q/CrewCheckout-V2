@@ -25,7 +25,7 @@ export function checkSignerAccount(address, account) {
 
 const digest = tx => Buffer.from(tx.hash()).toString('hex')
 function parse(xdr, networkPassphrase = Networks.TESTNET) {
-  check(typeof xdr === 'string' && xdr.length <= 8192, 'Invalid envelope size')
+  check(typeof xdr === 'string' && xdr.length <= 12288, 'Invalid envelope size')
   const tx = TransactionBuilder.fromXDR(xdr, networkPassphrase)
   check(tx instanceof Transaction && tx.toEnvelope().type === 'envelopeTypeTx' &&
     tx.toXDR() === xdr, 'Expected canonical v1 XDR')
@@ -35,7 +35,7 @@ function parse(xdr, networkPassphrase = Networks.TESTNET) {
 function inspect(unsignedXdr, networkPassphrase = Networks.TESTNET) {
   const tx = parse(unsignedXdr, networkPassphrase)
   const ops = tx.operations
-  check(!tx.signatures.length && ops.length >= 1 && ops.length <= 5, 'Expected unsigned group transaction')
+  check(!tx.signatures.length && ops.length >= 1 && ops.length <= 15, 'Expected unsigned group transaction')
   check(tx.tx.ext.type === 'v0' && tx.tx.cond.type === 'precondTime' &&
     tx.memo.type === 'none' && tx.timeBounds.minTime === '0', 'Unsupported memo or preconditions')
   const now = BigInt(Math.floor(Date.now() / 1000))
@@ -43,7 +43,9 @@ function inspect(unsignedXdr, networkPassphrase = Networks.TESTNET) {
   check(end > now && end <= now + 300n, 'Expired or invalid time window')
   check(BigInt(tx.sequence) > 0n && BigInt(tx.fee) > 0n, 'Invalid sequence or fee')
   const sources = ops.map(op => op.source)
-  check(tx.source === sources[0] && new Set(sources).size === ops.length &&
+  // Legs for the same payer must be contiguous. One signature covers all of them.
+  const payers = sources.filter((source,i) => source !== sources[i-1])
+  check(tx.source === sources[0] && payers.length <= 5 && new Set(payers).size === payers.length &&
     sources.every(a => a && StrKey.isValidEd25519PublicKey(a)), 'Expected independent explicit sources')
   const merchant = ops[0].destination
   check(merchant && StrKey.isValidEd25519PublicKey(merchant) &&
@@ -66,6 +68,7 @@ function inspect(unsignedXdr, networkPassphrase = Networks.TESTNET) {
     total += amount
     return {
       address: op.source,
+      path: direct ? [] : op.path.map(a => a.toString()),
       amount,
       sendAsset: direct
         ? asset
@@ -75,7 +78,12 @@ function inspect(unsignedXdr, networkPassphrase = Networks.TESTNET) {
       sendMax: direct ? amount : units(op.sendMax),
     }
   })
-  return { tx, merchant, asset, total, shares }
+  for (const address of payers) {
+    const group = shares.filter(s => s.address === address)
+    check(group.length <= 3 && new Set(group.map(s => s.sendAsset)).size === group.length,
+      'Duplicate asset or too many operations for one payer')
+  }
+  return { tx, merchant, asset, total, shares, payers }
 }
 
 // Call BEFORE freeze/signing with independently authenticated, ordered commitments.
@@ -86,14 +94,20 @@ export function review(unsignedXdr, intent) {
     network === Networks.TESTNET || network === Networks.PUBLIC,
     'Invoice mismatch',
   )
-  const { tx, merchant, asset, total, shares } = inspect(unsignedXdr, network)
+  const { tx, merchant, asset, total, shares, payers } = inspect(unsignedXdr, network)
   check(intent.merchant === merchant && intent.asset === asset &&
     units(intent.total) === total && intent.sequence === tx.sequence && intent.fee === tx.fee &&
     intent.maxTime === tx.timeBounds.maxTime && Array.isArray(intent.shares) &&
     intent.shares.length === shares.length, 'Invoice mismatch')
+  if (intent.payers) {
+    check(intent.payers.length === payers.length && intent.payers.every((p, i) =>
+      p.address === payers[i] && units(p.amount) === shares.reduce((sum, leg) =>
+        sum + (leg.address === p.address ? leg.amount : 0n), 0n)), 'Payer mismatch')
+  } else check(payers.length === shares.length, 'Unexpected multi-asset payment')
   for (const [i, actual] of shares.entries()) {
     const agreed = intent.shares[i]
     check(agreed.address === actual.address && agreed.sendAsset === actual.sendAsset &&
+      JSON.stringify(agreed.path ?? []) === JSON.stringify(actual.path) &&
       units(agreed.amount) === actual.amount && units(agreed.sendMax) === actual.sendMax,
       'Contribution mismatch')
   }
@@ -107,11 +121,11 @@ export function combine(
   signedByAddress,
   networkPassphrase = Networks.TESTNET,
 ) {
-  const { tx, shares } = inspect(unsignedXdr, networkPassphrase)
+  const { tx, payers } = inspect(unsignedXdr, networkPassphrase)
   check(digest(tx) === expectedHashHex, 'Frozen hash mismatch')
   check(signedByAddress && Object.getPrototypeOf(signedByAddress) === Object.prototype &&
-    Object.keys(signedByAddress).length === shares.length, 'Wrong signer count')
-  for (const { address } of shares) {
+    Object.keys(signedByAddress).length === payers.length, 'Wrong signer count')
+  for (const address of payers) {
     check(Object.hasOwn(signedByAddress, address), 'Missing signer')
     const sig = verifyOne(
       tx,

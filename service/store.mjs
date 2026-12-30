@@ -148,6 +148,15 @@ function validate(payload, now) {
     shares: rows,
   }
 }
+import {
+  checkRefund,
+  prepareRefund,
+  verifyRefund,
+  recordRefund,
+  refundActive,
+} from './refunds.mjs'
+const fullyRefunded = (o) =>
+  !!o.refunded && units(o.refunded) === units(o.total)
 import { retention } from './retention.mjs'
 const stale = 'Checkout changed. Refresh and try again.'
 const denied = 'This checkout link is invalid.'
@@ -474,8 +483,11 @@ export function createStore(
   // The settlement worker releases it only after authoritative confirmation.
   function save(row) {
     const { o, revision, sigs, next } = row
-    const source =
-      o.status === 'signing' || inFlight(o) ? o.shares[0].address : null
+    const source = refundActive(o)
+      ? o.merchant
+      : o.status === 'signing' || inFlight(o)
+        ? o.shares[0].address
+        : null
     try {
       const changed = update.run(
         row.auth,
@@ -526,6 +538,10 @@ export function createStore(
           status,
           archived: !!row.o.archived,
           delivered: !!delivered,
+          ...(row.o.refund && {
+            refunded: row.o.refunded ?? '0',
+            refundStatus: row.o.refund.status,
+          }),
           paid: status === 'settled' ? total : '0',
           joined: row.o.shares.filter((s) => s.address).length,
           signed: row.o.shares.filter((s) => s.signed).length,
@@ -567,7 +583,7 @@ export function createStore(
           confirmedStroops += units(o.total)
         } catch {}
         if (o.delivered) completed++
-        else awaitingDelivery++
+        else if (!refundActive(o) && !fullyRefunded(o)) awaitingDelivery++
       } else if (
         ['allocating', 'open', 'signing'].includes(o.status) &&
         (o.maxTime ?? o.expires) > ts
@@ -649,6 +665,11 @@ export function createStore(
         myAsset: share.asset,
         myCap: share.cap,
         mySpent: share.spent,
+        ...(row.o.refund && {
+          myRefunded: share.refunded ?? '0',
+          refundStatus: row.o.refund.status,
+        }),
+        myLegs: share.legs,
         mySigned: !!share.signed,
         count: row.o.shares.length,
         joined: row.o.shares.filter((s) => s.address).length,
@@ -671,6 +692,15 @@ export function createStore(
     delete result.hasActivity
     delete result.retentionDone
     delete result.cancelledAt
+    if (o.refund) {
+      result.refund = { ...o.refund }
+      if (me !== -1 || o.refund.status !== 'ready')
+        delete result.refund.unsigned
+      if (me !== -1) {
+        delete result.refund.amounts
+        delete result.refundHistory
+      }
+    }
     if (me !== -1) delete result.archived
     if (o.attempt && me === -1) result.leader = leaderKey(token, o.attempt)
     if (me === -2 || (!o.attempt && me === -1))
@@ -688,9 +718,13 @@ export function createStore(
           share.amount = '0'
         }
         delete share.address
+        delete share.refunded
         delete share.spent
         delete share.cap
         delete share.asset
+        delete share.legs
+        delete share.path
+        delete share.assetIssuer
       }
       return share
     })
@@ -734,7 +768,28 @@ export function createStore(
       save(row)
     }
   }
+  async function pollRefund(row, token) {
+    if (row.next > now()) return view(row, token)
+    row.next = now() + 45
+    save(row)
+    let proof
+    try {
+      proof = await checkRefund(row.o, now)
+    } catch {
+      // Any transport failure or malformed receipt keeps the claim reserved.
+    }
+    if (proof) {
+      recordRefund(row.o, proof)
+      row.next = 0
+    } else {
+      if (now() >= row.o.refund.maxTime) row.o.refund.status = 'pending'
+      row.next = now() + (now() > row.o.refund.maxTime + 600 ? 300 : 10)
+    }
+    save(row)
+    return view(row, token)
+  }
   async function poll(row, token) {
+    if (refundActive(row.o)) return pollRefund(row, token)
     const { o } = row
     if (!inFlight(o) || row.next > now()) return view(row, token)
     // Short polling lease limits reconciliation load across browsers and
@@ -802,7 +857,11 @@ export function createStore(
       proof.spent.length === o.shares.length
     )
       o.shares.forEach((s, i) => {
-        s.spent = proof.spent[i]
+        if (s.legs) {
+          s.legs.forEach((leg, j) => {
+            leg.spent = proof.spent[i][j]
+          })
+        } else s.spent = proof.spent[i]
       })
     o.message =
       o.status === 'settled'
@@ -862,7 +921,29 @@ export function createStore(
         ),
       'Each participant and the merchant must use a different wallet.',
     )
+    const multi = asset === 'MULTI'
+    if (multi) {
+      check(
+        !getNetwork().isMainnet &&
+          Array.isArray(payload.legs) &&
+          payload.legs.length >= 2 &&
+          payload.legs.length <= 3 &&
+          payload.legs.every(
+            (l) =>
+              l &&
+              typeof l === 'object' &&
+              Object.keys(l).every((k) =>
+                ['asset', 'assetIssuer', 'amount', 'cap', 'path'].includes(k),
+              ),
+          ) &&
+          !payload.cap &&
+          !payload.path &&
+          !payload.assetIssuer,
+        'Review your combined assets.',
+      )
+    } else check(payload.legs === undefined, 'Unexpected payment breakdown.')
     const isCustomToken =
+      !multi &&
       asset !== 'USDC' &&
       asset !== 'XLM' &&
       typeof asset === 'string' &&
@@ -871,11 +952,11 @@ export function createStore(
         (typeof payload.assetIssuer === 'string' &&
           StrKey.isValidEd25519PublicKey(payload.assetIssuer)))
     check(
-      asset === 'USDC' || asset === 'XLM' || isCustomToken,
+      multi || asset === 'USDC' || asset === 'XLM' || isCustomToken,
       'Choose a supported Stellar asset.',
     )
     const cap = asset === 'USDC' ? s.amount : payload.cap
-    amount(cap)
+    if (!multi) amount(cap)
     const assetIssuer =
       isCustomToken && typeof payload.assetIssuer === 'string'
         ? payload.assetIssuer
@@ -886,7 +967,7 @@ export function createStore(
         : undefined
     const minFee = me === 0 ? 100 * o.shares.length : 0
     const maxFee =
-      me === 0 ? (getNetwork().isMainnet ? 50000 : 100) * o.shares.length : 0
+      me === 0 ? (getNetwork().isMainnet ? 50000 : 300) * o.shares.length : 0
     check(
       (payload.feePayer === undefined || payload.feePayer === (me === 0)) &&
         (payload.feeStroops === undefined ||
@@ -904,7 +985,7 @@ export function createStore(
     Object.assign(s, {
       address,
       asset,
-      cap,
+      ...(multi ? { legs: payload.legs } : { cap }),
       ...(assetIssuer ? { assetIssuer } : {}),
       ...(path ? { path } : {}),
     })
@@ -914,6 +995,7 @@ export function createStore(
       delete s.asset
       delete s.cap
       delete s.assetIssuer
+      delete s.legs
       delete s.path
       o.blocker = problem(
         o,
@@ -1048,6 +1130,9 @@ export function createStore(
       share.expected = share.address
       delete share.address
       delete share.asset
+      delete share.legs
+      delete share.path
+      delete share.assetIssuer
       delete share.cap
     } else {
       check(!share.address, 'Verify your wallet to leave a joined share.', 409)
@@ -1089,12 +1174,7 @@ export function createStore(
       save(row)
       return view(row, payload.token)
     }
-    const envelope = combine(
-      o.unsigned,
-      o.hash,
-      sigs,
-      getNetwork().passphrase,
-    )
+    const envelope = combine(o.unsigned, o.hash, sigs, getNetwork().passphrase)
     try {
       await provider.preflight(o)
     } catch (e) {
@@ -1160,6 +1240,40 @@ export function createStore(
     const { o, me } = row
     expire(row)
     if (action === 'get') return poll(row, token)
+    if (action === 'prepareRefund' || action === 'submitRefund') {
+      check(me === -1, 'Only the merchant can refund this order.', 403)
+      if (action === 'prepareRefund') {
+        check(payload.revision === row.revision, stale, 409)
+        check(
+          !refundActive(o) && !reservedSource.get(o.merchant),
+          'Wait for the previous transaction to finish.',
+          409,
+        )
+        o.refund = await prepareRefund(
+          o,
+          payload.amount,
+          row.revision,
+          now,
+          provider,
+        )
+        row.next = o.refund.maxTime + 1
+        save(row)
+        return view(row, token)
+      }
+      await verifyRefund(o, payload, now)
+      // Persist the claim before network I/O. Never retry an ambiguous POST.
+      o.refund.status = 'pending'
+      row.next = now() + 5
+      save(row)
+      try {
+        await provider.submit(payload.signed)
+      } catch {
+        /* Resolve by hash only. */
+      }
+      const current = load(id, token)
+      if (current.revision === row.revision) current.next = 0
+      return poll(current, token)
+    }
     if (action === 'allocate' || action === 'revise') {
       allocate(row, payload)
       return view(row, token)
@@ -1173,8 +1287,9 @@ export function createStore(
     if (action === 'archive' || action === 'unarchive') {
       check(
         !inFlight(o) &&
+          !refundActive(o) &&
           (['cancelled', 'expired', 'unpaid', 'failed'].includes(o.status) ||
-            (o.status === 'settled' && o.delivered)),
+            (o.status === 'settled' && (o.delivered || fullyRefunded(o)))),
         'Resolve the payment and complete delivery or cancel the open order before archiving.',
         409,
       )
@@ -1194,7 +1309,10 @@ export function createStore(
     }
     if (action === 'deliver') {
       check(
-        o.status === 'settled' && o.ledger,
+        o.status === 'settled' &&
+          o.ledger &&
+          !refundActive(o) &&
+          !fullyRefunded(o),
         'Only confirmed payments can be marked delivered.',
         409,
       )
@@ -1237,6 +1355,9 @@ export function createStore(
       delete share.address
       delete share.needsChange
       delete share.asset
+      delete share.legs
+      delete share.path
+      delete share.assetIssuer
       delete share.cap
       const auth = JSON.parse(row.auth)
       if (o.blocker?.owner === i) delete o.blocker
@@ -1289,6 +1410,7 @@ export function createStore(
       SELECT id FROM crew
       WHERE nextPoll<=? AND
        ((hash IS NOT NULL AND json_extract(body,'$.status') IN ('pending','expired','cancelled'))
+        OR json_extract(body,'$.refund.status') IN ('ready','pending')
         OR (json_extract(body,'$.status') IN ('open','allocating','signing')
             AND coalesce(json_extract(body,'$.maxTime'),json_extract(body,'$.expires'))<=?))
       ORDER BY nextPoll LIMIT 100
@@ -1300,7 +1422,7 @@ export function createStore(
       try {
         const row = unpack(read.get(id))
         expire(row)
-        if (inFlight(row.o)) await poll(row)
+        if (inFlight(row.o) || refundActive(row.o)) await poll(row)
       } catch (e) {
         if (e.httpStatus !== 409) errors++
       }

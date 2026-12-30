@@ -66,7 +66,10 @@ export async function readOrders(db, intent) {
   const net = netId()
   if (['logout', 'challenge'].includes(action)) return []
   if (action === 'activity') {
-    if (typeof intent.payer !== 'string' || !/^G[A-Z2-7]{55}$/.test(intent.payer))
+    if (
+      typeof intent.payer !== 'string' ||
+      !/^G[A-Z2-7]{55}$/.test(intent.payer)
+    )
       return []
     return (
       await sql(
@@ -80,28 +83,28 @@ export async function readOrders(db, intent) {
   if (['history', 'recover', 'issue'].includes(action)) {
     if (typeof merchant !== 'string') return []
     if (action === 'history') {
-      const hasCursor =
-        Number.isSafeInteger(intent.cursor) && intent.cursor > 0
+      const hasCursor = Number.isSafeInteger(intent.cursor) && intent.cursor > 0
       return (
-        await (hasCursor
-          ? sql(
-              db,
-              "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND rowid<? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31",
-              net,
-              merchant,
-              intent.cursor,
-            )
-          : sql(
-              db,
-              "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
-              net,
-              merchant,
-              Number.isSafeInteger(intent.offset) &&
-                intent.offset >= 0 &&
-                intent.offset <= 1000000
-                ? intent.offset
-                : 0,
-            )
+        await (
+          hasCursor
+            ? sql(
+                db,
+                "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND rowid<? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31",
+                net,
+                merchant,
+                intent.cursor,
+              )
+            : sql(
+                db,
+                "SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND json_extract(payload,'$.orders[0].terms')!='purged' ORDER BY rowid DESC LIMIT 31 OFFSET ?",
+                net,
+                merchant,
+                Number.isSafeInteger(intent.offset) &&
+                  intent.offset >= 0 &&
+                  intent.offset <= 1000000
+                  ? intent.offset
+                  : 0,
+              )
         ).all()
       ).results.reverse()
     }
@@ -133,12 +136,19 @@ export async function writeOrder(db, data, version) {
   const o = JSON.parse(body)
   const checking =
     hash && ['pending', 'cancelled', 'expired'].includes(o.status)
-  const due = checking
-    ? nextPoll
-    : ['open', 'allocating', 'signing'].includes(o.status)
-      ? (o.maxTime ?? o.expires)
-      : (retention(o)?.at ?? null)
-  const stale = checking ? (o.reviewSince ?? o.maxTime) + 600 : null
+  const refundDue = ['ready', 'pending'].includes(o.refund?.status)
+  const due =
+    refundDue || checking
+      ? nextPoll
+      : ['open', 'allocating', 'signing'].includes(o.status)
+        ? (o.maxTime ?? o.expires)
+        : (retention(o)?.at ?? null)
+  const stale =
+    o.refund?.status === 'pending'
+      ? o.refund.maxTime + 600
+      : checking
+        ? (o.reviewSince ?? o.maxTime) + 600
+        : null
   const net = netId()
   const args = [JSON.stringify(data), activeSource, due, stale, now(), id]
   try {

@@ -84,7 +84,12 @@ function stub(t) {
             {
               path: env.intermediate,
               source_amount: env.price,
-              source_asset_type: 'native',
+              ...(q.get('source_assets') === 'native'
+                ? { source_asset_type: 'native' }
+                : {
+                    source_asset_code: q.get('source_assets').split(':')[0],
+                    source_asset_issuer: q.get('source_assets').split(':')[1],
+                  }),
               destination_asset_code: 'USDC',
               destination_asset_issuer: issuer,
               destination_amount: q.get('destination_amount'),
@@ -171,38 +176,7 @@ test('a timeout or absent receipt cannot settle an order, changed amounts and fa
   await assert.rejects(submit(envelope), /ledger/)
   assert.deepEqual(env.sent, [envelope])
   assert.equal(await reconcile(v), null)
-  // Structural txSuccess fixture from the public USD test in ledger 6370077.
-  env.receipt = {
-    hash: v.hash,
-    envelope_xdr: envelope,
-    source_account: A,
-    source_account_sequence: '124',
-    ledger: 123,
-    fee_charged: '200',
-    successful: true,
-    result_xdr:
-      'AAAAAAAAAMgAAAAAAAAAAgAAAAAAAAABAAAAAAAAAAAAAAACAAAAAAAAAAEAAAACTNH23vuiN+7Lxf7+JZ+J68S17dSRFr61U2xANPxI1j8AAAABVVNEQwAAAABCPn0F8uyvv+wZKyFaPxvpau242OcCVKvjQT4CB95WsgAAAAADk4cAAAAAAAAAAAABpUfbAAAAAI1c2St0kr+az9xLWQERCGVDBkcxGf4sDmewW/uheQsGAAAAAVVTREMAAAAAQj59BfLsr7/sGSshWj8b6WrtuNjnAlSr40E+AgfeVrIAAAAAA5OHAAAAAAA=',
-  }
-  const common = {
-    ...credit,
-    transaction_hash: v.hash,
-    transaction_successful: true,
-    to: M,
-  }
-  env.ops = [
-    { ...common, type: 'payment', source_account: A, from: A, amount: '4' },
-    {
-      ...common,
-      type: 'path_payment_strict_receive',
-      source_account: B,
-      from: B,
-      amount: '6',
-      source_asset_type: 'native',
-      source_amount: '2.7609051',
-      source_max: '13',
-      path: [],
-    },
-  ]
+  attachSettlement(env, v, envelope)
   assert.deepEqual(await reconcile(v), {
     status: 'settled',
     ledger: 123,
@@ -349,4 +323,147 @@ test('A missing receipt needs a post-expiry ledger and a fresh unchanged source 
     closedAt,
   })
   assert.equal(await reconcile({ ...v, hash: 'b'.repeat(64) }), null)
+})
+
+function attachSettlement(env, v, envelope, second = B) {
+  // Structural txSuccess fixture from the public USD test in ledger 6370077.
+  env.receipt = {
+    hash: v.hash,
+    envelope_xdr: envelope,
+    source_account: A,
+    source_account_sequence: '124',
+    ledger: 123,
+    fee_charged: '200',
+    successful: true,
+    result_xdr:
+      'AAAAAAAAAMgAAAAAAAAAAgAAAAAAAAABAAAAAAAAAAAAAAACAAAAAAAAAAEAAAACTNH23vuiN+7Lxf7+JZ+J68S17dSRFr61U2xANPxI1j8AAAABVVNEQwAAAABCPn0F8uyvv+wZKyFaPxvpau242OcCVKvjQT4CB95WsgAAAAADk4cAAAAAAAAAAAABpUfbAAAAAI1c2St0kr+az9xLWQERCGVDBkcxGf4sDmewW/uheQsGAAAAAVVTREMAAAAAQj59BfLsr7/sGSshWj8b6WrtuNjnAlSr40E+AgfeVrIAAAAAA5OHAAAAAAA=',
+  }
+  const common = {
+    ...credit,
+    transaction_hash: v.hash,
+    transaction_successful: true,
+    to: M,
+  }
+  env.ops = [
+    { ...common, type: 'payment', source_account: A, from: A, amount: '4' },
+    {
+      ...common,
+      type: 'path_payment_strict_receive',
+      source_account: second,
+      from: second,
+      amount: '6',
+      source_asset_type: 'native',
+      source_amount: '2.7609051',
+      source_max: '13',
+      path: [],
+    },
+  ]
+}
+
+function combined() {
+  return {
+    asset: 'MULTI',
+    amount: '10',
+    address: A,
+    legs: [
+      { asset: 'USDC', amount: '4' },
+      { asset: 'XLM', amount: '6', cap: '13' },
+    ],
+  }
+}
+
+test('one payer signs once for two legs, survives submission timeout and verifies the actual spend per asset', async (t) => {
+  const env = stub(t)
+  const v = { ...view(), shares: [combined()] }
+  await payerCheck(v, 0)
+  Object.assign(v, await build(v))
+  await preflight(v)
+  const tx = parse(v.unsigned)
+  assert.equal(tx.fee, '200')
+  assert.deepEqual(
+    tx.operations.map((op) => op.source),
+    [A, A],
+  )
+  tx.sign(alice)
+  const envelope = combine(v.unsigned, v.hash, { [A]: tx.toXDR() })
+  assert.equal(parse(envelope).signatures.length, 1)
+  await assert.rejects(submit(envelope), /ledger/)
+  assert.equal(await reconcile(v), null)
+  attachSettlement(env, v, envelope, A)
+  assert.deepEqual((await reconcile(v)).spent, [['4', '2.7609051']])
+  env.ops[1].from = B
+  await assert.rejects(reconcile(v))
+})
+
+test('three assets from one payer and a second wallet produce four operations and two signatures', async (t) => {
+  const env = stub(t)
+  const v = {
+    ...view(),
+    total: '16',
+    shares: [combined(), { amount: '2', asset: 'USDC', address: B }],
+  }
+  const assetIssuer = Keypair.random().publicKey()
+  v.shares[0].legs.push({ asset: 'FOO', amount: '4', assetIssuer, cap: '15' })
+  v.shares[0].amount = '14'
+  await assert.rejects(build(v), /trustline/)
+  env.accounts[A].balances.push({
+    ...env.accounts[A].balances[1],
+    asset_code: 'FOO',
+    asset_issuer: assetIssuer,
+    balance: '15',
+  })
+  Object.assign(v, await build(v))
+  assert.equal(v.fee, '400')
+  const signed = {}
+  for (const key of [alice, bob]) {
+    const tx = parse(v.unsigned)
+    tx.sign(key)
+    signed[key.publicKey()] = tx.toXDR()
+  }
+  const tx = parse(combine(v.unsigned, v.hash, signed))
+  assert.deepEqual(
+    tx.operations.map((op) => op.source),
+    [A, A, A, B],
+  )
+  assert.equal(tx.signatures.length, 2)
+  assert.equal(tx.operations[2].sendAsset.issuer, assetIssuer)
+  assert.throws(() => combine(v.unsigned, v.hash, { [A]: signed[A] }))
+  v.shares[0].legs[2].cap = '14'
+  await assert.rejects(preflight(v), /frozen/)
+  v.shares[0].legs[2].path = [{ asset_type: 'native' }]
+  await assert.rejects(build(v), /route/)
+})
+
+test('combined plan rejects duplicate sources, swapped payer, underpayment, and fee or spending shortfall', async (t) => {
+  const env = stub(t)
+  const v = { ...view(), shares: [combined()] }
+  for (const mutation of [
+    { asset: 'USDC' },
+    { address: B },
+    { amount: '5.9999999' },
+    { cap: '11' },
+  ]) {
+    const invalid = structuredClone(v)
+    Object.assign(invalid.shares[0].legs[1], mutation)
+    await assert.rejects(payerCheck(invalid, 0))
+    await assert.rejects(build(invalid))
+  }
+  env.accounts[A].balances[0].balance = '14.5000199'
+  await assert.rejects(build(v), /reserves/)
+  env.accounts[A].balances[0].balance = '14.5000200'
+  await build(v)
+  env.accounts[A].balances[1].balance = '3.9999999'
+  await assert.rejects(build(v), /USDC/)
+})
+
+test('mainnet submission is rejected before any POST', async (t) => {
+  const { runWithNetworkMode } = await import('../service/network.mjs')
+  const spy = t.mock.method(globalThis, 'fetch', () => {
+    throw Error('unexpected request')
+  })
+  await assert.rejects(
+    runWithNetworkMode('mainnet', () => submit('unused')),
+    /Mainnet submission is disabled/,
+  )
+  assert.equal(spy.mock.callCount(), 0)
 })

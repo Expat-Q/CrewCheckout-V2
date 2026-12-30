@@ -1,3 +1,5 @@
+import { CombineAssets } from './combine-assets'
+import type { Leg } from './core'
 import { WalletCheck } from './wallet-check'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { ArrowRight, Check, RefreshCw, Wallet } from 'lucide-react'
@@ -14,21 +16,31 @@ import {
 } from './core'
 
 export function fee(view: View) {
-  return decimal(BigInt(view.fee || view.shares.length * 100))
+  return decimal(BigInt(view.fee || view.shares.length * 300))
 }
 export type Selection = {
   asset: string
   assetIssuer?: string
-  cap: string
-  path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>
+  cap?: string
+  legs?: Leg[]
+  path?: Array<{
+    asset_type: string
+    asset_code?: string
+    asset_issuer?: string
+  }>
 }
 type WalletAsset = {
   code: string
   issuer?: string
   balance: string
+  available: string
   direct: boolean
   estimate?: string
-  path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>
+  path?: Array<{
+    asset_type: string
+    asset_code?: string
+    asset_issuer?: string
+  }>
 }
 export function Payment({
   view,
@@ -77,6 +89,7 @@ export function Payment({
   )
   const [routePath, setRoutePath] = useState<Selection['path']>([])
   const [walletAssets, setWalletAssets] = useState<WalletAsset[]>([])
+  const [combined, setCombined] = useState(false)
   const [estimate, rate] = useState(sample ? decimal(cost) : '')
   const [cap, max] = useState(
     restored?.asset &&
@@ -102,7 +115,7 @@ export function Payment({
   const quoted = units(estimate) > 0n
   const delta = units(cap) - units(estimate)
   const invalid = converted && (!quoted || delta < 0n || now >= until)
-  const buffer = feePayer && xlm ? BigInt(view.shares.length * 100) : 0n
+  const buffer = feePayer && xlm ? BigInt(view.shares.length * 300) : 0n
   useEffect(() => {
     if (!choiceKey) return
     try {
@@ -116,8 +129,10 @@ export function Payment({
   useEffect(() => {
     if (demo || !addr || locked) {
       setWalletAssets([])
+      setCombined(false)
       return
     }
+    setWalletAssets([])
     const ctrl = new AbortController()
     fetch(
       '/api/wallet-assets?address=' +
@@ -174,8 +189,11 @@ export function Payment({
     }
   }, [demo, mine.amount, asset, assetIssuer])
   useEffect(() => {
-    if (converted && !quoted && !busy && !error) void quote()
-  }, [converted, quoted, busy, error, quote])
+    if (!combined && converted && !quoted && !busy && !error) void quote()
+  }, [combined, converted, quoted, busy, error, quote])
+  const holdings = walletAssets.filter((h) => units(h.available) > 0n)
+  const canCombine =
+    !demo && !isMainnet && !walletNeeded && holdings.length >= 2
   const extraTokens = walletAssets.filter(
     (a) => a.code !== 'USDC' && a.code !== 'XLM',
   )
@@ -225,8 +243,9 @@ export function Payment({
             <button
               key={c.code + ':' + (c.issuer || '')}
               disabled={busy || disabled}
-              aria-pressed={selected}
+              aria-pressed={selected && !combined}
               onClick={() => {
+                setCombined(false)
                 if (!selected) {
                   customCap.current = false
                   rate('')
@@ -239,10 +258,19 @@ export function Payment({
                 warn('')
               }}
             >
-              {selected && <Check />}Pay in {c.code}
+              {selected && !combined && <Check />}Pay in {c.code}
             </button>
           )
         })}
+        {canCombine && (
+          <button
+            aria-pressed={combined}
+            disabled={busy || disabled}
+            onClick={() => setCombined(true)}
+          >
+            Combine assets
+          </button>
+        )}
       </div>
       {!demo && (
         <div className="approvalGuide">
@@ -259,292 +287,319 @@ export function Payment({
           </ol>
         </div>
       )}
-      {converted ? (
-        <div className="box">
-          <p>
-            {view.seller} receives {money(mine.amount)} USDC from your share. If
-            the {asset} cost exceeds your limit, nobody pays their share.
-          </p>
-          <button
-            className="text violet"
-            disabled={disabled || busy}
-            onClick={quote}
-          >
-            <RefreshCw />
-            {busy
-              ? 'Getting price…'
-              : quoted
-                ? 'Refresh quote'
-                : demo
-                  ? 'Get sample quote'
-                  : 'Get live quote'}
-          </button>
-          {error && <div role="alert">{error}</div>}
-          {quoted && (
-            <>
-              <b>
-                {demo ? 'Fictional estimate' : 'Estimate'} · {estimate} {asset}
-              </b>
-              <small>
-                {until <= now
-                  ? 'Quote expired. Refresh before joining.'
-                  : 'Quoted ' +
-                    (now + 60 - until) +
-                    's ago · refresh in ' +
-                    (until - now) +
-                    's. Your limit stays unchanged.'}
-              </small>
-              <div
-                className="marginChoices"
-                role="group"
-                aria-label="Margin above XLM estimate"
+      {combined && canCombine ? (
+        <CombineAssets
+          key={JSON.stringify([addr, holdings, mine.amount, consentFor])}
+          holdings={holdings}
+          amount={mine.amount}
+          fee={feePayer ? BigInt(view.shares.length * 300) : 0n}
+          now={now}
+          disabled={disabled}
+          join={(legs) => submit({ asset: 'MULTI', legs })}
+        />
+      ) : (
+        <>
+          {converted ? (
+            <div className="box">
+              <p>
+                {view.seller} receives {money(mine.amount)} USDC from your
+                share. If the {asset} cost exceeds your limit, nobody pays their
+                share.
+              </p>
+              <button
+                className="text violet"
+                disabled={disabled || busy}
+                onClick={quote}
               >
-                {[0, 2, 5].map((percent) => {
-                  const price = units(estimate)
-                  const limit = decimal(
-                    price + (price * BigInt(percent)) / 100n,
-                  )
-                  return (
-                    <button
-                      key={percent}
-                      className="sub"
-                      disabled={
-                        disabled ||
-                        until <= now ||
-                        !units(limit) ||
-                        (percent > 0 && units(limit) === price)
-                      }
-                      aria-pressed={
-                        units(cap) === units(limit) &&
-                        (percent === 0 || units(limit) > price)
-                      }
-                      onClick={() => {
+                <RefreshCw />
+                {busy
+                  ? 'Getting price…'
+                  : quoted
+                    ? 'Refresh quote'
+                    : demo
+                      ? 'Get sample quote'
+                      : 'Get live quote'}
+              </button>
+              {error && <div role="alert">{error}</div>}
+              {quoted && (
+                <>
+                  <b>
+                    {demo ? 'Fictional estimate' : 'Estimate'} · {estimate}{' '}
+                    {asset}
+                  </b>
+                  <small>
+                    {until <= now
+                      ? 'Quote expired. Refresh before joining.'
+                      : 'Quoted ' +
+                        (now + 60 - until) +
+                        's ago · refresh in ' +
+                        (until - now) +
+                        's. Your limit stays unchanged.'}
+                  </small>
+                  <div
+                    className="marginChoices"
+                    role="group"
+                    aria-label="Margin above XLM estimate"
+                  >
+                    {[0, 2, 5].map((percent) => {
+                      const price = units(estimate)
+                      const limit = decimal(
+                        price + (price * BigInt(percent)) / 100n,
+                      )
+                      return (
+                        <button
+                          key={percent}
+                          className="sub"
+                          disabled={
+                            disabled ||
+                            until <= now ||
+                            !units(limit) ||
+                            (percent > 0 && units(limit) === price)
+                          }
+                          aria-pressed={
+                            units(cap) === units(limit) &&
+                            (percent === 0 || units(limit) > price)
+                          }
+                          onClick={() => {
+                            customCap.current = true
+                            max(limit)
+                          }}
+                        >
+                          {percent === 0 ? 'Exact' : '+' + percent + '%'}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <small>
+                    Choose a margin or enter a custom maximum. A refresh never
+                    raises your limit.
+                  </small>
+                  <label>
+                    Maximum spend in {asset}
+                    <input
+                      inputMode="decimal"
+                      disabled={disabled}
+                      aria-invalid={!!cap && delta < 0n}
+                      value={cap}
+                      onChange={(e) => {
                         customCap.current = true
-                        max(limit)
+                        max(e.target.value)
+                      }}
+                      placeholder="Your limit"
+                    />
+                  </label>
+                  {demo && (
+                    <button
+                      className="text violet"
+                      disabled={disabled || busy}
+                      onClick={() => {
+                        if (!cap) max(estimate)
+                        rate(
+                          decimal(
+                            (units(cap) > units(estimate)
+                              ? units(cap)
+                              : units(estimate)) + 1000000n,
+                          ),
+                        )
+                        expires(now + 60)
                       }}
                     >
-                      {percent === 0 ? 'Exact' : '+' + percent + '%'}
+                      Simulate a price above my limit
                     </button>
-                  )
-                })}
-              </div>
-              <small>
-                Choose a margin or enter a custom maximum. A refresh never
-                raises your limit.
-              </small>
-              <label>
-                Maximum spend in {asset}
-                <input
-                  inputMode="decimal"
-                  disabled={disabled}
-                  aria-invalid={!!cap && delta < 0n}
-                  value={cap}
-                  onChange={(e) => {
-                    customCap.current = true
-                    max(e.target.value)
-                  }}
-                  placeholder="Your limit"
-                />
-              </label>
-              {demo && (
-                <button
-                  className="text violet"
-                  disabled={disabled || busy}
-                  onClick={() => {
-                    if (!cap) max(estimate)
-                    rate(
-                      decimal(
-                        (units(cap) > units(estimate)
-                          ? units(cap)
-                          : units(estimate)) + 1000000n,
-                      ),
-                    )
-                    expires(now + 60)
-                  }}
-                >
-                  Simulate a price above my limit
-                </button>
+                  )}
+                  {cap && (
+                    <small className={delta < 0n ? 'warn' : ''}>
+                      {delta < 0n
+                        ? units(cap) > 0n
+                          ? 'Short by ' +
+                            decimal(-delta) +
+                            ' ' +
+                            asset +
+                            '. Choose a new limit or switch to USDC.'
+                          : 'Enter a positive amount with up to seven decimal places.'
+                        : delta === 0n
+                          ? 'No margin for price changes. A higher quote could stop the group.'
+                          : 'Margin above estimate · ' +
+                            decimal(delta) +
+                            ' ' +
+                            asset}
+                    </small>
+                  )}
+                  {!invalid && (
+                    <div role="status" className="limitReview">
+                      <b>
+                        Review your maximum · {decimal(units(cap) + buffer)}{' '}
+                        {asset}
+                      </b>
+                      <p>
+                        {feePayer
+                          ? cap +
+                            ' ' +
+                            asset +
+                            ' plus ' +
+                            fee(view) +
+                            ' XLM network fee. '
+                          : 'No fee for you. '}
+                        {view.seller} receives {money(mine.amount)} USDC if the
+                        payment succeeds.
+                      </p>
+                    </div>
+                  )}
+                </>
               )}
-              {cap && (
-                <small className={delta < 0n ? 'warn' : ''}>
-                  {delta < 0n
-                    ? units(cap) > 0n
-                      ? 'Short by ' +
-                        decimal(-delta) +
-                        ' ' +
-                        asset +
-                        '. Choose a new limit or switch to USDC.'
-                      : 'Enter a positive amount with up to seven decimal places.'
-                    : delta === 0n
-                      ? 'No margin for price changes. A higher quote could stop the group.'
-                      : 'Margin above estimate · ' + decimal(delta) + ' ' + asset}
+            </div>
+          ) : (
+            <p>
+              Send {money(mine.amount)} {assetLabel} directly to {view.seller}.
+            </p>
+          )}
+          {!demo && (
+            <WalletCheck
+              report={report}
+              address={addr}
+              asset={asset}
+              assetIssuer={assetIssuer}
+              amount={mine.amount}
+              cap={cap}
+              index={view.me}
+              count={view.shares.length}
+              merchant={view.merchant}
+            />
+          )}
+          <div className="paymentActions">
+            <details className="assetInfo">
+              <summary>
+                {isMainnet
+                  ? 'Asset and network fee details'
+                  : 'Test asset and network fee details'}
+              </summary>
+              <p>
+                The issuer identifies the exact {assetLabel} asset. A trustline
+                allows a wallet to hold it.
+              </p>
+              <code>{issuer}</code>
+              <p>
+                Stellar measures fees in stroops. This order’s maximum fee is{' '}
+                {view.fee || view.shares.length * 300} stroops ({fee(view)}{' '}
+                XLM). Only {view.shares[0].name} pays it.
+              </p>
+            </details>
+            {feePayer && (
+              <p className="feeNote">
+                You also cover up to {fee(view)} XLM network fee. A failed
+                transaction can still cost this fee. Avoid other payments from
+                this wallet until the outcome is known.
+              </p>
+            )}
+            {!walletNeeded && !demo && (
+              <div className="box">
+                <b>Joining as {mine.name}</b>
+                <code>{addr}</code>
+                <p>
+                  Check this wallet. Signers see all payment details. Wallet
+                  addresses and amounts are public on {networkLabel} after
+                  submission.
+                </p>
+              </div>
+            )}
+            {demo && (
+              <p>
+                Practice only. Joining reserves no funds. Review and sign next.
+              </p>
+            )}
+            {feePayer && !walletNeeded && !demo && (
+              <label className="feeConsent">
+                <input
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={consent === consentFor}
+                  onChange={(e) => agree(e.target.checked ? consentFor : '')}
+                />{' '}
+                I agree to pay the network fee
+              </label>
+            )}
+            {!feePayer && (
+              <small>
+                {view.shares[0].name} covers up to {fee(view)} XLM network fee.
+              </small>
+            )}
+            <div className="payBar">
+              <small className="payTo">
+                {mine.name} → {view.seller} · Seller gets {money(mine.amount)}{' '}
+                USDC
+              </small>
+              <small>
+                {converted && units(cap) > 0n
+                  ? 'Debited from your wallet: up to ' +
+                    decimal(units(cap) + buffer) +
+                    ' ' +
+                    asset +
+                    (feePayer ? ' (incl. fee)' : ' · No fee for you')
+                  : 'Debited from your wallet: ' +
+                    money(mine.amount) +
+                    ' ' +
+                    (converted ? 'USDC equiv. in ' + asset : 'USDC') +
+                    ' · ' +
+                    (feePayer
+                      ? 'Plus up to ' + fee(view) + ' XLM fee'
+                      : 'No fee for you')}
+              </small>
+              {!demo && !walletNeeded && !invalid && funds && (
+                <small className="checkIssue">
+                  {funds === 'Checking wallet…'
+                    ? funds
+                    : 'Resolve the wallet check above to continue.'}
                 </small>
               )}
-              {!invalid && (
-                <div role="status" className="limitReview">
-                  <b>
-                    Review your maximum · {decimal(units(cap) + buffer)} {asset}
-                  </b>
-                  <p>
-                    {feePayer
-                      ? cap +
+              {converted && !walletNeeded && invalid && (
+                <small>
+                  {!quoted
+                    ? 'Get a quote before joining.'
+                    : until <= now
+                      ? 'Refresh your quote.'
+                      : 'Set a limit of at least ' +
+                        estimate +
                         ' ' +
                         asset +
-                        ' plus ' +
-                        fee(view) +
-                        ' XLM network fee. '
-                      : 'No fee for you. '}
-                    {view.seller} receives {money(mine.amount)} USDC if the
-                    payment succeeds.
-                  </p>
-                </div>
+                        '.'}
+                </small>
               )}
-            </>
-          )}
-        </div>
-      ) : (
-        <p>
-          Send {money(mine.amount)} {assetLabel} directly to {view.seller}.
-        </p>
-      )}
-      {!demo && (
-        <WalletCheck
-          report={report}
-          address={addr}
-          asset={asset}
-          assetIssuer={assetIssuer}
-          amount={mine.amount}
-          cap={cap}
-          index={view.me}
-          count={view.shares.length}
-          merchant={view.merchant}
-        />
-      )}
-      <div className="paymentActions">
-        <details className="assetInfo">
-          <summary>
-            {isMainnet
-              ? 'Asset and network fee details'
-              : 'Test asset and network fee details'}
-          </summary>
-          <p>
-            The issuer identifies the exact {assetLabel} asset. A trustline
-            allows a wallet to hold it.
-          </p>
-          <code>{issuer}</code>
-          <p>
-            Stellar measures fees in stroops. This order’s fee is{' '}
-            {view.fee || view.shares.length * 100} stroops ({fee(view)} XLM).
-            Only {view.shares[0].name} pays it.
-          </p>
-        </details>
-        {feePayer && (
-          <p className="feeNote">
-            You also cover the {fee(view)} XLM network fee. A failed transaction
-            can still cost this fee. Avoid other payments from this wallet until
-            the outcome is known.
-          </p>
-        )}
-        {!walletNeeded && !demo && (
-          <div className="box">
-            <b>Joining as {mine.name}</b>
-            <code>{addr}</code>
-            <p>
-              Check this wallet. Signers see all payment details. Wallet
-              addresses and amounts are public on {networkLabel} after
-              submission.
-            </p>
+              <button
+                className="primary"
+                disabled={
+                  disabled ||
+                  busy ||
+                  (!walletNeeded &&
+                    (invalid ||
+                      (!demo && !!funds) ||
+                      (feePayer && !demo && consent !== consentFor)))
+                }
+                onClick={() =>
+                  walletNeeded
+                    ? connect()
+                    : submit({
+                        asset,
+                        ...(assetIssuer ? { assetIssuer } : {}),
+                        cap: converted ? cap : mine.amount,
+                        ...(converted && routePath?.length
+                          ? { path: routePath }
+                          : {}),
+                      })
+                }
+              >
+                {demo
+                  ? 'Simulate joining in ' + asset + ' as ' + mine.name
+                  : !addr
+                    ? 'Connect wallet to pay in ' + asset
+                    : locked
+                      ? 'Reconnect assigned wallet'
+                      : 'Join · Pay in ' + asset}
+                {demo ? <ArrowRight /> : <Wallet />}
+              </button>
+            </div>
           </div>
-        )}
-        {demo && (
-          <p>Practice only. Joining reserves no funds. Review and sign next.</p>
-        )}
-        {feePayer && !walletNeeded && !demo && (
-          <label className="feeConsent">
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={consent === consentFor}
-              onChange={(e) => agree(e.target.checked ? consentFor : '')}
-            />{' '}
-            I agree to pay the network fee
-          </label>
-        )}
-        {!feePayer && (
-          <small>
-            {view.shares[0].name} covers the {fee(view)} XLM network fee.
-          </small>
-        )}
-        <div className="payBar">
-          <small className="payTo">
-            {mine.name} → {view.seller} · Seller gets {money(mine.amount)} USDC
-          </small>
-          <small>
-            {converted && units(cap) > 0n
-              ? 'Debited from your wallet: up to ' +
-                decimal(units(cap) + buffer) +
-                ' ' +
-                asset +
-                (feePayer ? ' (incl. fee)' : ' · No fee for you')
-              : 'Debited from your wallet: ' +
-                money(mine.amount) +
-                ' ' +
-                (converted ? 'USDC equiv. in ' + asset : 'USDC') +
-                ' · ' +
-                (feePayer
-                  ? 'Plus ' + fee(view) + ' XLM fee'
-                  : 'No fee for you')}
-          </small>
-          {!demo && !walletNeeded && !invalid && funds && (
-            <small className="checkIssue">
-              {funds === 'Checking wallet…'
-                ? funds
-                : 'Resolve the wallet check above to continue.'}
-            </small>
-          )}
-          {converted && !walletNeeded && invalid && (
-            <small>
-              {!quoted
-                ? 'Get a quote before joining.'
-                : until <= now
-                  ? 'Refresh your quote.'
-                  : 'Set a limit of at least ' + estimate + ' ' + asset + '.'}
-            </small>
-          )}
-          <button
-            className="primary"
-            disabled={
-              disabled ||
-              busy ||
-              (!walletNeeded &&
-                (invalid ||
-                  (!demo && !!funds) ||
-                  (feePayer && !demo && consent !== consentFor)))
-            }
-            onClick={() =>
-              walletNeeded
-                ? connect()
-                : submit({
-                    asset,
-                    ...(assetIssuer ? { assetIssuer } : {}),
-                    cap: converted ? cap : mine.amount,
-                    ...(converted && routePath?.length
-                      ? { path: routePath }
-                      : {}),
-                  })
-            }
-          >
-            {demo
-              ? 'Simulate joining in ' + asset + ' as ' + mine.name
-              : !addr
-                ? 'Connect wallet to pay in ' + asset
-                : locked
-                  ? 'Reconnect assigned wallet'
-                  : 'Join · Pay in ' + asset}
-            {demo ? <ArrowRight /> : <Wallet />}
-          </button>
-        </div>
-      </div>
+        </>
+      )}
     </>
   )
 }

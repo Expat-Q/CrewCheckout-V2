@@ -2,7 +2,6 @@ import { ArrowRight, FlaskConical, ShieldCheck, Play } from 'lucide-react'
 import {
   canUseMainnet,
   canUseTestnet,
-  mainnetUrl,
   sandboxUrl,
 } from '../../service/deployment.mjs'
 import { Logo } from '../ui'
@@ -12,7 +11,6 @@ export const dynamic = 'force-dynamic'
 
 export default function StartPage() {
   const mainnetLive = canUseMainnet()
-  const mainnetHref = mainnetLive ? '/mainnet' : mainnetUrl() || '/mainnet'
   const sandboxHref = canUseTestnet() ? '/sandbox' : sandboxUrl() || '/sandbox'
 
   return (
@@ -40,19 +38,19 @@ export default function StartPage() {
           <section className="modeCard mainnetCard">
             <div className="modeTop">
               <ShieldCheck aria-hidden="true" />
-              <span className={mainnetLive || mainnetUrl() ? 'pillLive' : 'pillLocked'}>
-                {mainnetLive || mainnetUrl()
+              <span className={mainnetLive ? 'pillLive' : 'pillLocked'}>
+                {mainnetLive
                   ? 'Mainnet · Live USDC'
                   : 'Mainnet · Pre-launch'}
               </span>
             </div>
             <h2>Stellar Mainnet</h2>
             <p>
-              Accept real Circle USDC group payments on Stellar.
+              Real payments are disabled. Use the Testnet Sandbox to try CrewCheckout.
             </p>
             <div className="modeActions">
-              <a className="primary" href={mainnetHref}>
-                {mainnetLive || mainnetUrl() ? 'Open Mainnet' : 'Mainnet status'}{' '}
+              <a className="primary" href="/mainnet">
+                {mainnetLive ? 'Open Mainnet' : 'Mainnet status'}{' '}
                 <ArrowRight />
               </a>
             </div>

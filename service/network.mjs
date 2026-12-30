@@ -1,5 +1,5 @@
 // Single source of truth for Stellar network configuration (Testnet Sandbox vs Mainnet).
-// Mainnet stays locked unless CREW_MAINNET_LIVE=1 (and CREW_ENVIRONMENT is 'mainnet' or local dual-mode).
+// Keep public-network metadata for offline validation only.
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015'
@@ -29,23 +29,24 @@ function validHorizon(value) {
 export function resolveRequestNetwork(req, env = process.env) {
   if (env.CREW_ENVIRONMENT === 'sandbox') return 'testnet'
   if (env.CREW_ENVIRONMENT === 'mainnet') return 'mainnet'
-  const dualAllowed =
-    env.CREW_MAINNET_LIVE === '1' &&
-    (env.CREW_ENVIRONMENT === 'dual' || (!env.VERCEL && !env.DATABASE_URL))
-  if (!dualAllowed) return 'testnet'
-  const header = req?.headers?.get?.('x-crew-network')
-  const query = (() => {
-    try {
-      return new URL(req.url).searchParams.get('network')
-    } catch {
-      return null
-    }
-  })()
-  return header === 'mainnet' || query === 'mainnet' ? 'mainnet' : 'testnet'
+  return 'testnet'
 }
 
 export function runWithNetwork(req, fn) {
+  if (
+    req?.headers?.get?.('x-crew-network') === 'mainnet' ||
+    (req?.url && new URL(req.url).searchParams.get('network') === 'mainnet')
+  )
+    return Response.json(
+      { error: 'Mainnet payments are disabled.' },
+      { status: 403 },
+    )
   const mode = resolveRequestNetwork(req)
+  if (mode !== 'testnet')
+    return Response.json(
+      { error: 'Mainnet payments are disabled.' },
+      { status: 403 },
+    )
   return requestNetwork.run(mode, fn)
 }
 
@@ -67,12 +68,13 @@ export function getNetwork(
     return Object.freeze({
       id: 'mainnet',
       isMainnet: true,
-      live: env.CREW_MAINNET_LIVE === '1',
+      live: false,
       label: 'Stellar Mainnet',
       shortLabel: 'Mainnet',
       assetLabel: 'USDC',
       passphrase: MAINNET_PASSPHRASE,
-      horizonUrl: validHorizon(env.STELLAR_HORIZON_URL) || 'https://horizon.stellar.org',
+      horizonUrl:
+        validHorizon(env.STELLAR_HORIZON_URL) || 'https://horizon.stellar.org',
       usdcIssuer: MAINNET_USDC_ISSUER,
       eurcIssuer: MAINNET_EURC_ISSUER,
       explorerTxBase: 'https://stellar.expert/explorer/public/tx/',
@@ -88,7 +90,11 @@ export function getNetwork(
     assetLabel: 'test USDC',
     passphrase: TESTNET_PASSPHRASE,
     horizonUrl:
-      validHorizon(env.STELLAR_HORIZON_URL) ||
+      (validHorizon(env.STELLAR_HORIZON_URL)?.startsWith(
+        'https://horizon.stellar.org',
+      )
+        ? null
+        : validHorizon(env.STELLAR_HORIZON_URL)) ||
       'https://horizon-testnet.stellar.org',
     usdcIssuer: TESTNET_USDC_ISSUER,
     eurcIssuer: TESTNET_EURC_ISSUER,

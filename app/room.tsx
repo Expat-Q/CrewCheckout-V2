@@ -32,6 +32,7 @@ import { Dialog, Avatar, OrderPaper } from './ui'
 import { Invitation, LeaderShare } from './invites'
 import { Payment, fee, type Selection } from './group-payment'
 import { Allocation, useOwnShare, OwnShareChoice } from './group-allocation'
+import { RefundPanel } from './refund-panel'
 import './group.css'
 import './journey.css'
 
@@ -65,8 +66,16 @@ function needsPoll(v: View | undefined) {
     !v ||
     !!unresolved(v) ||
     ['allocating', 'open', 'signing'].includes(v.status) ||
-    (v.status === 'settled' && !v.delivered)
+    (v.status === 'settled' &&
+      ((!v.delivered && units(v.refunded || '0') < units(v.total)) ||
+        v.refund?.status === 'ready' ||
+        v.refund?.status === 'pending'))
   )
+}
+function limits(s: Share) {
+  if (s.legs)
+    return s.legs.map((l) => (l.cap ?? l.amount) + ' ' + l.asset).join(' + ')
+  return s.asset === 'USDC' ? money(s.amount) + ' USDC' : s.cap + ' ' + s.asset
 }
 function intent(view: View, mine: Share) {
   return JSON.stringify([
@@ -79,6 +88,9 @@ function intent(view: View, mine: Share) {
     mine.asset,
     mine.amount,
     mine.cap,
+    mine.assetIssuer,
+    mine.path,
+    mine.legs,
     view.shares.length,
   ])
 }
@@ -344,7 +356,7 @@ export default function Room({
             : 0
         lastRevision = data.revision
         delay =
-          data.status === 'signing'
+          data.status === 'signing' || data.refund?.status === 'pending'
             ? 3000
             : data.status === 'settled'
               ? 30000
@@ -513,6 +525,10 @@ export default function Room({
   const open = status === 'open'
   const signing = status === 'signing' && !pending
   const done = status === 'settled'
+  const refunded = done && units(v.refunded || '0') > 0n
+  const returned = refunded && units(v.refunded!) === units(v.total)
+  const refundActive =
+    v.refund?.status === 'pending' || v.refund?.status === 'ready'
   const running = allocating || open || signing
   const deadline = v.maxTime || v.expires
   const remaining = deadline - time
@@ -742,7 +758,7 @@ export default function Room({
             merchant: view.merchant,
             amount: mine.amount,
             feePayer: view.me === 0,
-            feeStroops: view.me === 0 ? shares.length * 100 : 0,
+            feeStroops: view.me === 0 ? shares.length * 300 : 0,
           },
           addr,
         )
@@ -803,11 +819,17 @@ export default function Room({
       ? 'Collection stopped · checking payment'
       : 'Checking payment'
     : done
-      ? v.delivered
-        ? 'Delivered'
-        : admin
-          ? 'Payment received'
-          : 'Payment confirmed'
+      ? returned
+        ? 'Order refunded'
+        : refundActive
+          ? 'Refund in progress'
+          : refunded
+            ? 'Partially refunded'
+            : v.delivered
+              ? 'Delivered'
+              : admin
+                ? 'Payment received'
+                : 'Payment confirmed'
       : unpaid
         ? 'Closed without payment'
         : failed
@@ -860,7 +882,7 @@ export default function Room({
     [v.attempt, i, shares[i].generation].join('/')
   const feeLine = (i: number) =>
     (i === 0 ? 'You cover' : shares[0].name + ' covers') +
-    ' the ' +
+    (v.fee ? ' the ' : ' up to ') +
     fee(v) +
     ' XLM network fee.'
   const receiptIndex =
@@ -905,9 +927,12 @@ export default function Room({
       contribution
         ? 'Your contribution · ' + contribution.amount + ' USDC'
         : '',
-      contribution?.spent
-        ? 'You paid · ' + contribution.spent + ' ' + contribution.asset
-        : '',
+      contribution?.legs
+        ? 'You paid · ' +
+          contribution.legs.map((l) => l.spent + ' ' + l.asset).join(' + ')
+        : contribution?.spent
+          ? 'You paid · ' + contribution.spent + ' ' + contribution.asset
+          : '',
       v.fee
         ? (receiptIndex === 0 ? 'Your fee' : 'Group fee') +
           ' · ' +
@@ -918,7 +943,18 @@ export default function Room({
         ? 'Verified · ' + new Date(v.confirmedAt * 1000).toISOString()
         : '',
       v.ledger ? 'Ledger ' + v.ledger + ' · ' + v.hash : '',
-      v.delivered ? 'Delivered' : 'Awaiting merchant delivery',
+      refunded ? 'Order refunded · ' + v.refunded + ' USDC' : '',
+      contribution?.refunded
+        ? 'Your refund · ' + contribution.refunded + ' USDC'
+        : '',
+      v.refund?.status === 'settled' ? 'Latest refund · ' + v.refund.hash : '',
+      v.delivered
+        ? 'Delivered'
+        : returned
+          ? ''
+          : refundActive
+            ? 'Refund in progress'
+            : 'Awaiting merchant delivery',
       v.delivery,
       v.policy,
       v.support,
@@ -963,7 +999,7 @@ export default function Room({
           <b>Contact</b> · {v.support}
         </p>
       )}
-      <small>The merchant handles delivery and refunds manually.</small>
+      <small>The merchant handles delivery and refunds.</small>
     </>
   )
   return (
@@ -1007,6 +1043,14 @@ export default function Room({
           )}
           {done && (
             <div className="receiptNext">
+              {contribution?.legs && (
+                <strong className="personalTotal">
+                  Debited from your wallet ·{' '}
+                  {contribution.legs
+                    .map((l) => l.spent + ' ' + l.asset)
+                    .join(' + ')}
+                </strong>
+              )}
               {contribution?.spent && (
                 <strong className="personalTotal">
                   Debited from your wallet: {contribution.spent}{' '}
@@ -1040,16 +1084,21 @@ export default function Room({
                     </>
                   )}
                   {demo ? 'No transaction was submitted. ' : ''}
-                  {v.delivered
-                    ? admin
-                      ? 'Delivery recorded. You can find this receipt in Payments.'
-                      : 'The merchant marked this order as delivered.'
-                    : admin
-                      ? 'Deliver the order once. Mark it delivered below after handoff.'
-                      : 'Contact the merchant about delivery and keep this reference.'}
+                  {returned
+                    ? 'The full order amount has been returned.'
+                    : refundActive
+                      ? 'Check refund status before delivery.'
+                      : v.delivered
+                        ? admin
+                          ? 'Delivery recorded. You can find this receipt in Payments.'
+                          : 'The merchant marked this order as delivered.'
+                        : admin
+                          ? 'Deliver the order once. Mark it delivered below after handoff.'
+                          : 'Contact the merchant about delivery and keep this reference.'}
                 </p>
                 {!demo &&
                   contribution?.asset &&
+                  !contribution.legs &&
                   contribution.asset !== 'USDC' && (
                     <small>
                       Note: Varial’s Activity tab may show the delivered{' '}
@@ -1098,7 +1147,26 @@ export default function Room({
                   </a>
                 </div>
               )}
-              {admin && !v.delivered && (
+              {!demo && !isMainnet && !pending && (
+                <RefundPanel
+                  view={v}
+                  token={token}
+                  personal={contribution?.refunded}
+                  disabled={disabled}
+                  lock={(value) => {
+                    if (value) ++version.current
+                    wait(value)
+                  }}
+                  accept={accept}
+                  unlock={() =>
+                    trouble(
+                      'unlock',
+                      'Verify the seller wallet again to access this order.',
+                    )
+                  }
+                />
+              )}
+              {admin && !v.delivered && !returned && !refundActive && (
                 <button
                   className="primary"
                   disabled={disabled}
@@ -1363,11 +1431,7 @@ export default function Room({
           )}
           {signing && mine && (
             <div className="box">
-              <b>
-                {mine.asset === 'XLM'
-                  ? 'Spend up to ' + mine.cap + ' XLM'
-                  : 'Pay ' + money(mine.amount) + ' USDC'}
-              </b>
+              <b>Spend up to {limits(mine)}</b>
               <p>
                 {v.me === 0
                   ? 'Plus ' +
@@ -1611,7 +1675,7 @@ export default function Room({
                 <>
                   <div className="box" role="status">
                     <b>
-                      Joined · {mine.asset}
+                      Joined · {mine.legs ? limits(mine) : mine.asset}
                       {mine.asset === 'XLM'
                         ? ' limit ' + mine.cap + ' XLM'
                         : ''}
@@ -1651,11 +1715,8 @@ export default function Room({
                       <p>
                         {mine.signed
                           ? 'You’ve signed. Wait for the group and ledger confirmation.'
-                          : (mine.asset === 'XLM'
-                              ? 'Maximum spend · ' + mine.cap + ' XLM'
-                              : 'You authorize ' +
-                                money(mine.amount) +
-                                ' USDC') +
+                          : 'Maximum spend · ' +
+                            limits(mine) +
                             (v.me === 0
                               ? ' plus ' + fee(v) + ' XLM in fees.'
                               : '.')}
@@ -1781,13 +1842,18 @@ export default function Room({
                               Change requested · contact privately
                             </small>
                           )}
-                          {i === 0 && <small>Fee payer · {fee(v)} XLM</small>}
+                          {i === 0 && (
+                            <small>
+                              Fee payer · {!v.fee && 'up to '}
+                              {fee(v)} XLM
+                            </small>
+                          )}
                           {open && leader && (s.address || s.expected) && (
                             <small>
                               {s.address
                                 ? (demo ? s.address : short(s.address)) +
                                   ' · ' +
-                                  s.asset
+                                  (s.legs ? 'Combined assets' : s.asset)
                                 : 'Reserved · ' + short(s.expected!)}
                             </small>
                           )}
@@ -1871,9 +1937,7 @@ export default function Room({
                       {signing && s.address && (
                         <div className="review">
                           <small>
-                            {s.asset === 'XLM'
-                              ? 'Max ' + s.cap + ' XLM'
-                              : 'Direct USDC'}
+                            Max {limits(s)}
                             {i === 0 ? ' + network fee' : ''}
                           </small>
                           <code>{s.address}</code>
@@ -1920,17 +1984,28 @@ export default function Room({
                                 short(mine.address || addr) +
                                 ') — other wallets’ operations cannot debit your account. '
                               : ''}
-                            {mine.asset && mine.asset !== 'USDC'
-                              ? 'Only ' +
-                                mine.asset +
-                                ' (up to ' +
-                                mine.cap +
-                                ' ' +
-                                mine.asset +
-                                ') leaves your wallet; Varial may display the ' +
-                                money(mine.amount) +
-                                ' USDC delivered to the seller.'
-                              : ''}
+                            {mine.legs
+                              ? mine.legs.map((l) => (
+                                  <span key={l.asset + l.assetIssuer}>
+                                    <br />
+                                    Up to {l.cap ?? l.amount} {l.asset} for{' '}
+                                    {l.amount} USDC{' '}
+                                    {l.assetIssuer && (
+                                      <code>{l.assetIssuer}</code>
+                                    )}
+                                  </span>
+                                ))
+                              : mine.asset && mine.asset !== 'USDC'
+                                ? 'Only ' +
+                                  mine.asset +
+                                  ' (up to ' +
+                                  mine.cap +
+                                  ' ' +
+                                  mine.asset +
+                                  ') leaves your wallet; Varial may display the ' +
+                                  money(mine.amount) +
+                                  ' USDC delivered to the seller.'
+                                : ''}
                           </p>
                         </div>
                       )}
@@ -1944,10 +2019,7 @@ export default function Room({
                         {mine.name} → {v.seller} · {money(mine.amount)} USDC
                       </small>
                       <small>
-                        {mine.asset === 'XLM'
-                          ? 'Max ' + mine.cap + ' XLM'
-                          : 'Direct USDC'}{' '}
-                        ·{' '}
+                        Max {limits(mine)} ·{' '}
                         {v.me === 0
                           ? 'Plus ' + fee(v) + ' XLM fee'
                           : 'No fee for you'}

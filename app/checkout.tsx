@@ -62,6 +62,8 @@ type Order = Pick<
   | 'expires'
   | 'attempt'
 > & {
+  refunded?: string
+  refundStatus?: string
   archived?: boolean
   paid: string
   count: number
@@ -72,6 +74,12 @@ type Order = Pick<
 }
 function status(o: Order) {
   if (o.uncertain) return 'Checking payment'
+  if (o.refundStatus === 'pending') return 'Checking refund'
+  if (o.refundStatus === 'ready') return 'Review refund'
+  if (units(o.refunded || '0') > 0n)
+    return units(o.refunded!) === units(o.total)
+      ? 'Refunded'
+      : 'Partially refunded'
   if (o.delivered) return 'Delivered'
   if (o.status === 'settled') return 'Ready to deliver'
   if (['allocating', 'open'].includes(o.status) && o.expires <= o.serverTime)
@@ -109,9 +117,8 @@ function Welcome({
   const [method, setMethod] = useState<'passkey' | 'varial'>('passkey')
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [passkeyErr, setPasskeyErr] = useState('')
-  const [savedPasskey, setSavedPasskey] = useState<ReturnType<
-    typeof getStoredPasskey
-  >>(null)
+  const [savedPasskey, setSavedPasskey] =
+    useState<ReturnType<typeof getStoredPasskey>>(null)
   useEffect(() => {
     setSavedPasskey(getStoredPasskey())
   }, [addr])
@@ -137,11 +144,7 @@ function Welcome({
         <span className="welcomeBadge">
           {isMainnet ? 'Stellar Mainnet' : 'Testnet Sandbox'}
         </span>
-        <h1>
-          {addr
-            ? 'Wallet connected.'
-            : 'Connect your wallet.'}
-        </h1>
+        <h1>{addr ? 'Wallet connected.' : 'Connect your wallet.'}</h1>
         <p>
           {addr
             ? ready
@@ -307,12 +310,21 @@ function Overview({
     {
       label: 'ready for delivery',
       hint: 'Open an order to record delivery after fulfilment.',
-      items: paid.filter((o) => !o.delivered && !o.archived),
+      items: paid.filter(
+        (o) =>
+          !o.delivered &&
+          !o.archived &&
+          !['ready', 'pending'].includes(o.refundStatus || '') &&
+          units(o.refunded || '0') < units(o.total),
+      ),
     },
     {
       label: 'awaiting confirmation',
       hint: 'Hold delivery until payment is confirmed.',
-      items: orders.filter((o) => o.uncertain || o.status === 'pending'),
+      items: orders.filter(
+        (o) =>
+          o.uncertain || o.status === 'pending' || o.refundStatus === 'pending',
+      ),
     },
     {
       label: 'expiring within 10 minutes',
@@ -359,7 +371,7 @@ function Overview({
               : more
                 ? 'Latest ' + orders.length + ' orders'
                 : 'All orders'}{' '}
-            including archived
+            including archived · before refunds
             {summary && summary.awaitingDelivery > 0
               ? ' · ' + summary.awaitingDelivery + ' awaiting delivery'
               : ''}
@@ -761,7 +773,13 @@ function History({
                   !pending &&
                   ['open', 'allocating', 'signing'].includes(o.status),
                 paid = o.status === 'settled',
-                closed = !active && !pending && (!paid || o.delivered)
+                closed =
+                  !active &&
+                  !pending &&
+                  !['ready', 'pending'].includes(o.refundStatus || '') &&
+                  (!paid ||
+                    o.delivered ||
+                    units(o.refunded || '0') === units(o.total))
               const run = (action: string) => perform(() => act(o, action))
               return (
                 <article className="linkRow" key={o.id}>
@@ -794,7 +812,9 @@ function History({
                       onClick={() => run('view')}
                     >
                       {paid
-                        ? 'View receipt'
+                        ? units(o.refunded || '0') === units(o.total)
+                          ? 'View receipt'
+                          : 'Receipt & refunds'
                         : pending
                           ? 'Check payment'
                           : active
@@ -904,8 +924,11 @@ type PayerActivity = {
   myIndex: number
   myName: string
   myAmount: string
+  myRefunded?: string
+  refundStatus?: string
   myAsset?: string
   myCap?: string
+  myLegs?: import('./core').Leg[]
   mySpent?: string
   mySigned: boolean
   count: number
@@ -915,6 +938,15 @@ type PayerActivity = {
 }
 function activityStatus(a: PayerActivity) {
   if (a.uncertain || a.status === 'pending') return 'Checking payment'
+  if (a.refundStatus === 'pending') return 'Checking refund'
+  if (units(a.myRefunded || '0') > 0n)
+    return (
+      'Refunded · ' +
+      money(a.myRefunded!) +
+      ' USDC of ' +
+      money(a.myAmount) +
+      ' USDC'
+    )
   if (a.status === 'settled')
     return a.delivered ? 'Paid · Delivered' : 'Paid · Awaiting delivery'
   if (a.status === 'signing')
@@ -933,13 +965,7 @@ function activityStatus(a: PayerActivity) {
   if (a.status === 'unpaid') return 'Closed · Unpaid'
   return a.status
 }
-function BuyerActivity({
-  addr,
-  connect,
-}: {
-  addr: string
-  connect: Connect
-}) {
+function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
   const [listed, setOwner] = useState('')
   const [items, setItems] = useState<PayerActivity[]>([])
   const [filter, setFilter] = useState('All')
@@ -1048,7 +1074,11 @@ function BuyerActivity({
         ) : (
           <>
             <div className="spread" style={{ marginBottom: 14 }}>
-              <div className="options" role="group" aria-label="Filter activity">
+              <div
+                className="options"
+                role="group"
+                aria-label="Filter activity"
+              >
                 {['All', 'Action needed', 'Active', 'Paid', 'Closed'].map(
                   (name) => (
                     <button
@@ -1092,17 +1122,28 @@ function BuyerActivity({
                         <small>
                           {a.seller} · {a.reference} · Your share:{' '}
                           {money(a.myAmount)} USDC
-                          {a.myAsset && a.myAsset !== 'USDC'
-                            ? a.mySpent
-                              ? ' (paid ' + a.mySpent + ' ' + a.myAsset + ')'
-                              : ' (paying in ' +
-                                a.myAsset +
-                                ' · max ' +
-                                a.myCap +
-                                ' ' +
-                                a.myAsset +
-                                ')'
-                            : ' (USDC)'}
+                          {a.myLegs
+                            ? ' (' +
+                              a.myLegs
+                                .map(
+                                  (l) =>
+                                    (l.spent ?? l.cap ?? l.amount) +
+                                    ' ' +
+                                    l.asset,
+                                )
+                                .join(' + ') +
+                              ')'
+                            : a.myAsset && a.myAsset !== 'USDC'
+                              ? a.mySpent
+                                ? ' (paid ' + a.mySpent + ' ' + a.myAsset + ')'
+                                : ' (paying in ' +
+                                  a.myAsset +
+                                  ' · max ' +
+                                  a.myCap +
+                                  ' ' +
+                                  a.myAsset +
+                                  ')'
+                              : ' (USDC)'}
                         </small>
                         <small className={paid ? 'linkPaid' : undefined}>
                           {label}
@@ -1389,14 +1430,18 @@ export default function Checkout({
             <nav aria-label="Merchant">
               <a
                 href="#overview"
-                aria-current={effectiveRoute === '#overview' ? 'page' : undefined}
+                aria-current={
+                  effectiveRoute === '#overview' ? 'page' : undefined
+                }
               >
                 <LayoutDashboard />
                 Overview
               </a>
               <a
                 href="#history"
-                aria-current={effectiveRoute === '#history' ? 'page' : undefined}
+                aria-current={
+                  effectiveRoute === '#history' ? 'page' : undefined
+                }
               >
                 <ShoppingBag />
                 Payments
@@ -1410,7 +1455,9 @@ export default function Checkout({
               </a>
               <a
                 href="#activity"
-                aria-current={effectiveRoute === '#activity' ? 'page' : undefined}
+                aria-current={
+                  effectiveRoute === '#activity' ? 'page' : undefined
+                }
               >
                 <ReceiptText />
                 My activity
@@ -1438,7 +1485,9 @@ export default function Checkout({
               </a>
               {!offline && (
                 <a
-                  aria-current={effectiveRoute === '#history' ? 'page' : undefined}
+                  aria-current={
+                    effectiveRoute === '#history' ? 'page' : undefined
+                  }
                   href="#history"
                 >
                   My orders
@@ -1616,11 +1665,7 @@ export default function Checkout({
                 </div>
               )}
               {addr && isPasskeyActive() && (
-                <a
-                  className="sub"
-                  href="#wallet"
-                  onClick={() => show('')}
-                >
+                <a className="sub" href="#wallet" onClick={() => show('')}>
                   Open Wallet page (Balances, Withdraw &amp; Export) →
                 </a>
               )}
@@ -1631,7 +1676,9 @@ export default function Checkout({
                       type="button"
                       className="sub"
                       disabled={busy}
-                      onClick={() => void connectPasskey('unlock').catch(() => {})}
+                      onClick={() =>
+                        void connectPasskey('unlock').catch(() => {})
+                      }
                     >
                       Unlock Passkey wallet
                     </button>
@@ -1640,7 +1687,9 @@ export default function Checkout({
                     type="button"
                     className="sub"
                     disabled={busy}
-                    onClick={() => void connectPasskey('create').catch(() => {})}
+                    onClick={() =>
+                      void connectPasskey('create').catch(() => {})
+                    }
                   >
                     Create Passkey wallet
                   </button>

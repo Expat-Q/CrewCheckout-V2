@@ -31,6 +31,8 @@ export const limits = Object.freeze({
   get: 1500,
   cancel: 60,
   deliver: 60,
+  prepareRefund: 30,
+  submitRefund: 30,
   retry: 30,
 })
 export function createGateway(
@@ -92,7 +94,9 @@ export function createGateway(
         )
         const orders = store.history(merchant, offset, 31)
         const summary =
-          typeof store.summary === 'function' ? store.summary(merchant) : undefined
+          typeof store.summary === 'function'
+            ? store.summary(merchant)
+            : undefined
         return response(
           {
             orders: orders.slice(0, 30),
@@ -139,6 +143,14 @@ export function createGateway(
         409,
       )
       return response(await store.handle(intent), seller)
+    }
+    if (action === 'prepareRefund' || action === 'submitRefund') {
+      requireThat(
+        seller && owner === seller,
+        'Unlock this order with the seller wallet.',
+        401,
+      )
+      return response(await store.handle(intent))
     }
     if (seller) {
       requireThat(
@@ -190,7 +202,7 @@ export function createGateway(
       const minFee = index === 0 ? 100 * view.shares.length : 0
       const maxFee =
         index === 0
-          ? (getNetwork().isMainnet ? 50000 : 100) * view.shares.length
+          ? (getNetwork().isMainnet ? 50000 : 300) * view.shares.length
           : 0
       const feeOk =
         Number.isSafeInteger(intent.feeStroops) &&

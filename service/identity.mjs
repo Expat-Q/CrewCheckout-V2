@@ -96,7 +96,27 @@ function context(intent) {
     if (intent.merchant) lines.push('Recipient ' + display(intent.merchant))
     if (intent.amount)
       lines.push('Share ' + display(intent.amount) + ' ' + assetName)
-    if (intent.asset && intent.asset !== 'USDC')
+    if (intent.asset === 'MULTI') {
+      requireThat(
+        Array.isArray(intent.legs) &&
+          intent.legs.length >= 2 &&
+          intent.legs.length <= 3,
+        'Review your combined assets.',
+        400,
+      )
+      for (const leg of intent.legs) {
+        lines.push(
+          'Maximum spend ' +
+            display(leg?.cap ?? leg?.amount) +
+            ' ' +
+            display(leg?.asset) +
+            (leg.assetIssuer ? ' (' + display(leg.assetIssuer) + ')' : '') +
+            ' for ' +
+            display(leg.amount) +
+            ' USDC',
+        )
+      }
+    } else if (intent.asset && intent.asset !== 'USDC')
       lines.push(
         'Maximum spend ' + display(intent.cap) + ' ' + display(intent.asset),
       )
@@ -107,7 +127,7 @@ function context(intent) {
           ? 'You cover the network fee (up to ' +
               Number(intent.feeStroops) +
               ' stroops)'
-          : 'You cover the network fee of ' +
+          : 'You cover a maximum network fee of ' +
               Number(intent.feeStroops) +
               ' stroops',
       )

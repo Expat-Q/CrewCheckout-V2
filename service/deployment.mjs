@@ -1,5 +1,5 @@
 // Deployment role comes from the server alone.
-// Mainnet remains locked until (CREW_ENVIRONMENT=mainnet or dual) AND CREW_MAINNET_LIVE=1.
+// This release is Testnet-only, even on a deployment with stale live flags.
 export function canUseTestnet(
   env = typeof process === 'undefined' ? {} : process.env,
 ) {
@@ -9,13 +9,8 @@ export function canUseTestnet(
   return !env.VERCEL && !env.DATABASE_URL
 }
 
-export function canUseMainnet(
-  env = typeof process === 'undefined' ? {} : process.env,
-) {
-  if (env.CREW_MAINNET_LIVE !== '1') return false
-  if (env.CREW_ENVIRONMENT === 'mainnet' || env.CREW_ENVIRONMENT === 'dual')
-    return true
-  return env.CREW_ENVIRONMENT === undefined && !env.VERCEL && !env.DATABASE_URL
+export function canUseMainnet(_env = {}) {
+  return false
 }
 
 export function canUsePayments(

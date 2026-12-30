@@ -24,7 +24,7 @@ test('Network config defaults to Stellar Testnet Sandbox with Friendbot enabled'
   assert.equal(net.horizonUrl, 'https://horizon-testnet.stellar.org')
 })
 
-test('Mainnet config uses Circle Mainnet USDC, disables Friendbot, and stays locked unless CREW_MAINNET_LIVE=1', () => {
+test('Mainnet config uses Circle Mainnet USDC, disables Friendbot, and stays locked even with stale live flags', () => {
   const locked = getNetwork({ CREW_ENVIRONMENT: 'mainnet' })
   assert.equal(locked.id, 'mainnet')
   assert.equal(locked.isMainnet, true)
@@ -46,11 +46,11 @@ test('Mainnet config uses Circle Mainnet USDC, disables Friendbot, and stays loc
     STELLAR_HORIZON_URL: 'https://stellar-mainnet.example.com/',
   }
   const live = getNetwork(liveEnv)
-  assert.equal(live.live, true)
+  assert.equal(live.live, false)
   assert.equal(live.allowFriendbot, false)
   assert.equal(live.horizonUrl, 'https://stellar-mainnet.example.com')
-  assert.equal(canUseMainnet(liveEnv), true)
-  assert.equal(canUsePayments(liveEnv), true)
+  assert.equal(canUseMainnet(liveEnv), false)
+  assert.equal(canUsePayments(liveEnv), false)
 
   const dualVercel = {
     VERCEL: '1',
@@ -58,13 +58,13 @@ test('Mainnet config uses Circle Mainnet USDC, disables Friendbot, and stays loc
     CREW_MAINNET_LIVE: '1',
   }
   assert.equal(canUseTestnet(dualVercel), true)
-  assert.equal(canUseMainnet(dualVercel), true)
+  assert.equal(canUseMainnet(dualVercel), false)
   assert.equal(
     resolveRequestNetwork(
       { url: 'https://crew-checkout.vercel.app/api/orders', headers: new Headers({ 'x-crew-network': 'mainnet' }) },
       dualVercel,
     ),
-    'mainnet',
+    'testnet',
   )
   assert.equal(
     resolveRequestNetwork(

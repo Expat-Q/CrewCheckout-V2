@@ -49,3 +49,43 @@ test('Tab consent survives reload, blocks changed terms, clears on withdrawal an
   globalThis.window.confirm = () => true
   await checkConsent(v, 'buyer')
 })
+
+test('Changing a component of an approved asset combination invalidates consent', async (t) => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  const saved = new Map()
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: { getItem: (k) => saved.get(k), setItem: (k, v) => saved.set(k, v) },
+  })
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, 'sessionStorage', before)
+    else delete globalThis.sessionStorage
+  })
+  const v = {
+    id: 'multi',
+    attempt: 1,
+    me: 0,
+    shares: [
+      {
+        address: 'alice',
+        asset: 'MULTI',
+        amount: '10',
+        legs: [
+          { asset: 'USDC', amount: '4' },
+          { asset: 'EURC', amount: '6', cap: '8', assetIssuer: 'issuer' },
+        ],
+      },
+    ],
+  }
+  await rememberConsent(v, 'alice', false)
+  await checkConsent(v, 'alice')
+  for (const edit of [
+    { cap: '9' },
+    { assetIssuer: 'other' },
+    { path: [{ asset_type: 'native' }] },
+  ]) {
+    const changed = structuredClone(v)
+    Object.assign(changed.shares[0].legs[1], edit)
+    await assert.rejects(checkConsent(changed, 'alice'), /differ/)
+  }
+})

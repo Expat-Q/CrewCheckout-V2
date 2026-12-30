@@ -2,6 +2,7 @@ import { limits } from '../service/gateway.mjs'
 import { transact, sweep } from './coordinator.mjs'
 export { transact, sweep }
 import { pilotLimits } from '../service/pilot-limits.mjs'
+import { GET as walletAssets } from '../app/api/wallet-assets/route.ts'
 import { GET as quote } from '../app/api/quote/route.ts'
 import { POST as walletSetup } from '../app/api/setup/route.ts'
 import { POST as readiness } from '../app/api/readiness/route.ts'
@@ -26,6 +27,13 @@ function count(env, event, seconds = 0) {
 }
 async function respond(req, env) {
   const url = new URL(req.url)
+  if (req.headers.get('x-crew-network') === 'mainnet' || url.searchParams.get('network') === 'mainnet')
+    return json({error: 'Mainnet payments are disabled.'}, 403)
+  if (url.pathname === '/api/wallet-assets' && req.method === 'GET') {
+    if (!(await sharedBudget(env.DB, 'wallet-assets', 120)))
+      return json({error:'Try again in a minute.'},429)
+    return walletAssets(req)
+  }
   if (url.pathname === '/api/health') {
     const initialized = await checkKey(env)
     const { swept, errors } = await env.DB.prepare(

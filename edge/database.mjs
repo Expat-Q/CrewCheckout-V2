@@ -141,7 +141,7 @@ export class DatabaseSync {
               .reverse()
               .map(({ id }) => match(db.crew, (r) => r.id === id)),
         }
-      case "select id from crew where nextpoll<=? and ((hash is not null and json_extract(body,'$.status') in ('pending','expired','cancelled')) or (json_extract(body,'$.status') in ('open','allocating','signing') and coalesce(json_extract(body,'$.maxtime'),json_extract(body,'$.expires'))<=?)) order by nextpoll limit 100":
+      case "select id from crew where nextpoll<=? and ((hash is not null and json_extract(body,'$.status') in ('pending','expired','cancelled')) or json_extract(body,'$.refund.status') in ('ready','pending') or (json_extract(body,'$.status') in ('open','allocating','signing') and coalesce(json_extract(body,'$.maxtime'),json_extract(body,'$.expires'))<=?)) order by nextpoll limit 100":
         return {
           all: (due, until) =>
             db.crew
@@ -149,6 +149,7 @@ export class DatabaseSync {
                 if (r.nextPoll > due) return false
                 const o = JSON.parse(r.body)
                 return (
+                  ['ready','pending'].includes(o.refund?.status) ||
                   (r.hash != null &&
                     ['pending', 'expired', 'cancelled'].includes(o.status)) ||
                   (['open', 'allocating', 'signing'].includes(o.status) &&

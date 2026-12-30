@@ -30,6 +30,9 @@ async function record(v: View, address: string) {
     s.asset,
     s.asset && s.asset !== 'USDC' ? s.cap : s.amount,
     s.address,
+    ...(s.assetIssuer || s.path || s.legs
+      ? [s.assetIssuer, s.path, s.legs]
+      : []),
   ])
   return { key, value }
 }
@@ -64,9 +67,23 @@ export async function checkConsent(v: View, address: string) {
     v.title + ' · ' + v.reference,
     v.seller + ' · ' + v.merchant,
     'Your share is ' + s.amount + ' of ' + v.total + ' USDC.',
-    s.asset && s.asset !== 'USDC'
-      ? 'Maximum spend ' + s.cap + ' ' + s.asset + '.'
-      : 'Pay directly in USDC.',
+    s.legs
+      ? s.legs
+          .map(
+            (l) =>
+              'Maximum ' +
+              (l.cap ?? l.amount) +
+              ' ' +
+              l.asset +
+              (l.assetIssuer ? ' (' + l.assetIssuer + ')' : '') +
+              ' for ' +
+              l.amount +
+              ' USDC',
+          )
+          .join(' · ')
+      : s.asset && s.asset !== 'USDC'
+        ? 'Maximum spend ' + s.cap + ' ' + s.asset + '.'
+        : 'Pay directly in USDC.',
     v.me === 0
       ? 'Network fee ' +
         ((v.fee ? Number(v.fee) : v.shares.length * 100) / 1e7).toFixed(7) +
