@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DatabaseSync as SnapshotDatabase } from '../edge/database.mjs'
 import { StrKey } from '@stellar/stellar-sdk'
+import { refundUnits } from '../prototype/refund-plan.mjs'
 import { units, combine, verifyReply } from '../prototype/signatures.mjs'
 import { getNetwork } from './network.mjs'
 
@@ -156,7 +157,7 @@ import {
   refundActive,
 } from './refunds.mjs'
 const fullyRefunded = (o) =>
-  !!o.refunded && units(o.refunded) === units(o.total)
+  !!o.refunded && refundUnits(o.refunded) === units(o.total)
 import { summaryQuery, formatSummary, slots, payerPath } from './reporting.mjs'
 import { retention } from './retention.mjs'
 const stale = 'Checkout changed. Refresh and try again.'

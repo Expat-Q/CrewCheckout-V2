@@ -88,6 +88,10 @@ async function verify(DB) {
     await writeOrder(DB, data, 0)
   }
   await add(merchant, payer, '2.0000001')
+  const first = await activity()
+  assert.equal(first.items.length, 1)
+  assert.equal(first.items[0].reference, '1')
+  assert.equal(first.hasMore, false)
   await add(merchant, payer, '10.0000000')
   for (let i = 2; i < 40; i++) await add()
   await add(merchant, payer, '0', true)
@@ -192,4 +196,36 @@ test('SQLite keeps the oldest receipt and exact totals beyond a single transacti
   `)
   assert.equal(store.summary(merchant).confirmedUsdc, '900000000000000.0001')
   assert.equal(store.activity(payer)[0].id, id)
+})
+
+test('explicit zero refunded leaves a confirmed order eligible for delivery', async () => {
+  const data = {}
+  const store = createStore(
+    { async merchantCheck() {} },
+    { data, key: randomBytes(32).toString('hex') },
+  )
+  const { id, admin: token } = await store.handle({
+    action: 'issue',
+    merchant: Keypair.random().publicKey(),
+    reference: 'No refund',
+    requestId: randomBytes(24).toString('base64url'),
+    minutes: 15,
+    title: 'Order',
+    seller: 'Merchant',
+    total: '10',
+  })
+  const row = data.crew[0]
+  row.body = JSON.stringify({
+    ...JSON.parse(row.body),
+    status: 'settled',
+    ledger: 100,
+    refunded: '0.0000000',
+  })
+  const owner = { id, token, attempt: 1 }
+  await assert.rejects(
+    store.handle({ ...owner, action: 'archive' }),
+    /complete delivery/,
+  )
+  const delivered = await store.handle({ ...owner, action: 'deliver' })
+  assert.equal(delivered.delivered, true)
 })
