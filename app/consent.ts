@@ -13,6 +13,9 @@ async function record(v: View, address: string) {
   const s = v.shares[v.me]
   const key = 'crew-approval-' + (await digest([v.id, v.attempt, address]))
   const value = await digest([
+    ...(v.kind === 'personal' || v.kind === 'collection'
+      ? [v.kind, v.creator]
+      : []),
     v.merchant,
     v.reference,
     v.title,
@@ -57,7 +60,7 @@ export async function checkConsent(v: View, address: string) {
   if (saved) {
     if (saved.value !== value)
       throw Error(
-        'These payment details differ from your original approval. Stop and check with the seller.',
+        'These payment details differ from your original approval. Stop and check the original request.',
       )
     return
   }
@@ -65,6 +68,12 @@ export async function checkConsent(v: View, address: string) {
   const lines = [
     'This tab has no saved approval. Verify these details with your original invitation before signing.',
     v.title + ' · ' + v.reference,
+    ...(v.kind === 'personal' || v.kind === 'collection'
+      ? [
+          'Organizer wallet: ' + v.creator,
+          'Personal payment. No CrewCheckout refunds. Confirm the recipient independently.',
+        ]
+      : []),
     v.seller + ' · ' + v.merchant,
     'Your share is ' + s.amount + ' of ' + v.total + ' USDC.',
     s.legs

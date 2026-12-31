@@ -68,6 +68,7 @@ function needsPoll(v: View | undefined) {
     !!unresolved(v) ||
     ['allocating', 'open', 'signing'].includes(v.status) ||
     (v.status === 'settled' &&
+      !isPersonal(v) &&
       ((!v.delivered && units(v.refunded || '0') < units(v.total)) ||
         v.refund?.status === 'ready' ||
         v.refund?.status === 'pending'))
@@ -81,6 +82,8 @@ function limits(s: Share) {
 function intent(view: View, mine: Share) {
   return JSON.stringify([
     view.merchant,
+    view.kind,
+    view.creator,
     view.total,
     view.reference,
     view.attempt,
@@ -112,6 +115,10 @@ const problemTitle: Record<Problem, string> = {
   service: 'Connection interrupted',
   limited: 'Updates paused',
 }
+function isPersonal(view: View) {
+  return view.kind === 'personal' || view.kind === 'collection'
+}
+
 function GroupSteps({ view }: { view: View }) {
   const paid = view.status === 'settled'
   const ready =
@@ -131,24 +138,26 @@ function GroupSteps({ view }: { view: View }) {
               : 0)
   return (
     <ol aria-label="Checkout progress" className="checkoutSteps">
-      {['Order', 'Join', 'Sign', 'Paid'].map((name, i) => (
-        <li
-          key={name}
-          className={i < step ? 'complete' : ''}
-          aria-current={step === i ? 'step' : undefined}
-          aria-label={
-            name +
-            (i < step
-              ? ' complete'
-              : step === i && !ready
-                ? ' in progress'
-                : ' waiting')
-          }
-        >
-          <span aria-hidden="true">{i < step ? <Check /> : i + 1}</span>
-          {name}
-        </li>
-      ))}
+      {[isPersonal(view) ? 'Split' : 'Order', 'Join', 'Sign', 'Paid'].map(
+        (name, i) => (
+          <li
+            key={name}
+            className={i < step ? 'complete' : ''}
+            aria-current={step === i ? 'step' : undefined}
+            aria-label={
+              name +
+              (i < step
+                ? ' complete'
+                : step === i && !ready
+                  ? ' in progress'
+                  : ' waiting')
+            }
+          >
+            <span aria-hidden="true">{i < step ? <Check /> : i + 1}</span>
+            {name}
+          </li>
+        ),
+      )}
     </ol>
   )
 }
@@ -249,6 +258,7 @@ export default function Room({
   const [notice, notify] = useState('')
   const [busy, wait] = useState(false)
   const [retry, again] = useState(0)
+  const [admission, setAdmission] = useState('')
   const [modal, show] = useState('')
   const [qr, select] = useState(0)
   const [, id, token] = route.split('/')
@@ -499,7 +509,7 @@ export default function Room({
           ) : (
             <p>
               {route.startsWith('#lead/')
-                ? 'Ask the seller for the current leader link.'
+                ? 'Open your saved split or request the current checkout link.'
                 : 'Ask your group leader for the latest private invitation.'}
             </p>
           ))}
@@ -542,13 +552,20 @@ export default function Room({
   const ready = open && shares.length > 0 && count === shares.length
   const modifying = leader && open && editing !== undefined
   const signed = shares.filter((s) => s.signed).length
-  const solo = shares.length === 1
+  const personal = isPersonal(v)
+  const organizer = leader && personal && !!v.creator
+  const collection = v.kind === 'collection'
+  // A single contributor to a collection is still an invited payer. The
+  // organizer receives the funds and must never be sent to the payer screen.
+  const solo = shares.length === 1 && !personal
+  const allocatingSplit = splitting || personal
   const nextBuyer = shares.findIndex((s) => (signing ? !s.signed : !joined(s)))
   function pay(i: number) {
     if (demo) switchView(i)
     else if (view.invites?.[i]) openShare('#pay/' + id + '/' + view.invites[i])
   }
   const restart =
+    !v.eventId &&
     admin &&
     !pending &&
     ((failed && !!v.ledger) ||
@@ -766,20 +783,37 @@ export default function Room({
         previous.current = intent(view, { ...mine, address: addr, ...s })
       } else if (action === 'sign') {
         if (mismatch)
-          throw Error('The payment terms changed. Contact the seller.')
+          throw Error('The payment terms changed. Confirm with the organizer.')
         const signed = await approve(view, addr)
         sentSignature = true
         data = await call('sign', { ...key, signed })
+      } else if (action === 'cancel' && organizer && view.creator) {
+        const account = addr === view.creator ? addr : await connect()
+        if (!account) return
+        if (account !== view.creator)
+          throw Error('Switch to the organizer wallet and try again.')
+        data = await authorized(action, { ...key, ...terms }, account)
       } else if (['cancel', 'deliver', 'retry'].includes(action)) {
         const account = addr === view.merchant ? addr : await connect()
         if (!account) return
         if (account !== view.merchant)
           throw Error('Switch to the seller wallet and try again.')
-        data = await authorized(action, { ...key, ...terms }, account)
+        data = await authorized(
+          action,
+          {
+            ...key,
+            ...terms,
+            ...(view.eventId && action === 'deliver'
+              ? { admission: admission.trim() }
+              : {}),
+          },
+          account,
+        )
       } else return
       accept(data)
       if (
         data.me === -2 &&
+        !isPersonal(data) &&
         data.shares.length === 1 &&
         data.invites?.[0] &&
         (action === 'allocate' || action === 'start')
@@ -815,65 +849,76 @@ export default function Room({
     outstanding.length === 1 && (admin || leader || signing)
       ? outstanding[0].name
       : outstanding.length + (outstanding.length === 1 ? ' person' : ' people')
-  const state = pending
-    ? stopped
-      ? 'Collection stopped · checking payment'
-      : 'Checking payment'
-    : done
-      ? returned
-        ? 'Order refunded'
-        : refundActive
-          ? 'Refund in progress'
-          : refunded
-            ? 'Partially refunded'
-            : v.delivered
-              ? 'Delivered'
-              : admin
-                ? 'Payment received'
-                : 'Payment confirmed'
-      : unpaid
-        ? 'Closed without payment'
-        : failed
-          ? 'Payment failed'
-          : stopped
-            ? status === 'expired'
-              ? 'Checkout expired'
-              : 'Collection stopped'
-            : elapsed
-              ? 'Time up'
-              : allocating
-                ? admin
-                  ? 'Send your payment link'
-                  : splitting
-                    ? 'Split the total'
-                    : 'How would you like to pay?'
-                : open
-                  ? solo
-                    ? leader
-                      ? ready
-                        ? 'Ready to sign'
-                        : 'Pay in full'
-                      : mine
-                        ? joined(mine)
-                          ? 'Wallet verified'
-                          : 'Your payment'
-                        : 'Waiting for payment'
-                    : leader
-                      ? modifying
-                        ? 'Correct the split'
-                        : ready
-                          ? 'Ready for signatures'
-                          : 'Invite your group'
-                      : ready && fromSplit
-                        ? 'Ready to start signing'
-                        : ready && !demo
-                          ? 'Waiting for the group leader'
-                          : !mine || joined(mine)
-                            ? 'Waiting for the group'
-                            : 'Your share, ' + mine.name
-                  : mine && !mine.signed
-                    ? 'Review & sign'
-                    : 'Collecting signatures'
+  const ticketClosed = !!v.eventId && !pending && (stopped || unpaid || failed)
+  const state = ticketClosed
+    ? failed
+      ? 'Ticket payment failed'
+      : status === 'cancelled'
+        ? 'Ticket hold cancelled'
+        : 'Ticket hold expired'
+    : v.eventId && (pending || elapsed)
+      ? 'Checking ticket payment'
+      : pending
+        ? stopped
+          ? 'Collection stopped · checking payment'
+          : 'Checking payment'
+        : done
+          ? returned
+            ? 'Order refunded'
+            : refundActive
+              ? 'Refund in progress'
+              : refunded
+                ? 'Partially refunded'
+                : v.delivered
+                  ? v.eventId
+                    ? 'Checked in'
+                    : 'Delivered'
+                  : admin
+                    ? 'Payment received'
+                    : 'Payment confirmed'
+          : unpaid
+            ? 'Closed without payment'
+            : failed
+              ? 'Payment failed'
+              : stopped
+                ? status === 'expired'
+                  ? 'Checkout expired'
+                  : 'Collection stopped'
+                : elapsed
+                  ? 'Time up'
+                  : allocating
+                    ? admin
+                      ? 'Send your payment link'
+                      : allocatingSplit
+                        ? 'Split the total'
+                        : 'How would you like to pay?'
+                    : open
+                      ? solo
+                        ? leader
+                          ? ready
+                            ? 'Ready to sign'
+                            : 'Pay in full'
+                          : mine
+                            ? joined(mine)
+                              ? 'Wallet verified'
+                              : 'Your payment'
+                            : 'Waiting for payment'
+                        : leader
+                          ? modifying
+                            ? 'Correct the split'
+                            : ready
+                              ? 'Ready for signatures'
+                              : 'Invite your group'
+                          : ready && fromSplit
+                            ? 'Ready to start signing'
+                            : ready && !demo
+                              ? 'Waiting for the group leader'
+                              : !mine || joined(mine)
+                                ? 'Waiting for the group'
+                                : 'Your share, ' + mine.name
+                      : mine && !mine.signed
+                        ? 'Review & sign'
+                        : 'Collecting signatures'
   const leaderLink =
     admin && !demo && v.leader
       ? link(v.leader).replace('#pay/', '#lead/')
@@ -923,8 +968,14 @@ export default function Room({
         ? 'Practice receipt · no funds moved'
         : 'CrewCheckout · ' + networkLabel,
       v.title + ' · ' + v.reference + ' · attempt ' + (v.attempt || 1),
-      v.seller + ' · ' + v.merchant,
-      'Order received · ' + v.total + ' USDC',
+      (personal ? 'Recipient label (unverified) · ' : '') +
+        v.seller +
+        ' · ' +
+        v.merchant,
+      personal && v.creator ? 'Organizer · ' + v.creator : '',
+      (personal ? 'Payment received · ' : 'Order received · ') +
+        v.total +
+        ' USDC',
       contribution
         ? 'Your contribution · ' + contribution.amount + ' USDC'
         : '',
@@ -949,13 +1000,15 @@ export default function Room({
         ? 'Your refund · ' + contribution.refunded + ' USDC'
         : '',
       v.refund?.status === 'settled' ? 'Latest refund · ' + v.refund.hash : '',
-      v.delivered
-        ? 'Delivered'
-        : returned
-          ? ''
-          : refundActive
-            ? 'Refund in progress'
-            : 'Awaiting merchant delivery',
+      personal
+        ? 'Final personal payment'
+        : v.delivered
+          ? 'Delivered'
+          : returned
+            ? ''
+            : refundActive
+              ? 'Refund in progress'
+              : 'Awaiting merchant delivery',
       v.delivery,
       v.policy,
       v.support,
@@ -987,7 +1040,7 @@ export default function Room({
       )}
       {v.delivery && (
         <p>
-          <b>Delivery</b> · {v.delivery}
+          <b>{v.eventId ? 'Entry' : 'Delivery'}</b> · {v.delivery}
         </p>
       )}
       {v.policy && (
@@ -1000,7 +1053,11 @@ export default function Room({
           <b>Contact</b> · {v.support}
         </p>
       )}
-      <small>The merchant handles delivery and refunds.</small>
+      <small>
+        {v.eventId
+          ? 'The organizer handles entry and refunds.'
+          : 'The merchant handles delivery and refunds.'}
+      </small>
     </>
   )
   return (
@@ -1019,6 +1076,10 @@ export default function Room({
           >
             Restart demo
           </button>
+        ) : leader && personal ? (
+          <a href="#splits" className="text">
+            <ArrowLeft /> My splits
+          </a>
         ) : admin ? (
           <a href="#history" className="text">
             <ArrowLeft />
@@ -1041,6 +1102,50 @@ export default function Room({
           </div>
           {!elapsed && (running || done || status === 'pending') && (
             <GroupSteps view={view} />
+          )}
+          {v.eventId && (
+            <div className="receiptNext">
+              <strong>{v.title} · One admission</strong>
+              <p>
+                {v.eventDate} {v.eventTime} {v.timeZone} · {v.venue}
+              </p>
+              {done ? (
+                v.delivered ? (
+                  'Checked in'
+                ) : returned ? (
+                  'Ticket refunded'
+                ) : refundActive ? (
+                  'Wait for the refund result.'
+                ) : admin ? (
+                  'Ask for the private entry code before admitting the buyer.'
+                ) : v.admission ? (
+                  <>
+                    <p>
+                      Show this code and order reference at entry. Keep it
+                      private.
+                    </p>
+                    <strong data-testid="admission">{v.admission}</strong>
+                    <p>{v.reference}</p>
+                  </>
+                ) : (
+                  'The buyer holds the entry code.'
+                )
+              ) : ticketClosed ? (
+                <>
+                  <p>
+                    No ticket was issued. This hold cannot be reopened.
+                    {admin
+                      ? ' Share the original event page for new bookings.'
+                      : ' Return to the event page for a new hold if tickets are available.'}
+                  </p>
+                  <a href={'#event/' + v.eventId}>Check ticket availability</a>
+                </>
+              ) : pending || elapsed ? (
+                'Keep this link until payment is resolved. Do not reserve another ticket yet.'
+              ) : (
+                'Keep this private checkout link. Complete payment before the hold expires.'
+              )}
+            </div>
           )}
           {done && (
             <div className="receiptNext">
@@ -1065,13 +1170,14 @@ export default function Room({
               <div className="box">
                 <b>
                   {demo ? 'Demo complete · ' : ''}
-                  {money(v.total)} USDC received by {v.seller}
+                  {money(v.total)} USDC received by{' '}
+                  {personal ? short(v.merchant) : v.seller}
                 </b>
                 <p>
                   {(contribution?.spent ||
                     contribution?.legs?.some((l) => l.spent)) && (
                     <>
-                      Delivered to seller · {money(contribution.amount)} USDC
+                      Sent to recipient · {money(contribution.amount)} USDC
                       {contribution.asset &&
                       contribution.asset !== 'USDC' &&
                       contribution.asset !== 'MULTI' &&
@@ -1093,17 +1199,21 @@ export default function Room({
                     </>
                   )}
                   {demo ? 'No transaction was submitted. ' : ''}
-                  {returned
-                    ? 'The full order amount has been returned.'
-                    : refundActive
-                      ? 'Check refund status before delivery.'
-                      : v.delivered
-                        ? admin
-                          ? 'Delivery recorded. You can find this receipt in Payments.'
-                          : 'The merchant marked this order as delivered.'
-                        : admin
-                          ? 'Deliver the order once. Mark it delivered below after handoff.'
-                          : 'Contact the merchant about delivery and keep this reference.'}
+                  {v.eventId
+                    ? 'Keep this receipt for your records.'
+                    : personal
+                      ? 'This payment is final. Keep this receipt for your records.'
+                      : returned
+                        ? 'The full order amount has been returned.'
+                        : refundActive
+                          ? 'Check refund status before delivery.'
+                          : v.delivered
+                            ? admin
+                              ? 'Delivery recorded. You can find this receipt in Payments.'
+                              : 'The merchant marked this order as delivered.'
+                            : admin
+                              ? 'Deliver the order once. Mark it delivered below after handoff.'
+                              : 'Contact the merchant about delivery and keep this reference.'}
                 </p>
                 {!demo &&
                   contribution?.asset &&
@@ -1124,14 +1234,14 @@ export default function Room({
                   {demo ? ' · simulation' : ''}
                 </small>
               )}
-              {leader && !demo && !contribution && (
+              {leader && !collection && !demo && !contribution && (
                 <small>
                   Paid a share? Verify the wallet you used to recover your
                   personal receipt. Organizers can download the group receipt
                   without signing.
                 </small>
               )}
-              {leader && !demo && !contribution && (
+              {leader && !collection && !demo && !contribution && (
                 <button
                   className="primary"
                   onClick={recoverReceipt}
@@ -1157,6 +1267,7 @@ export default function Room({
                 </div>
               )}
               {!demo &&
+                !personal &&
                 !isMainnet &&
                 done &&
                 !returned &&
@@ -1173,7 +1284,7 @@ export default function Room({
                     )}
                   />
                 )}
-              {!demo && !isMainnet && !pending && (
+              {!demo && !personal && !isMainnet && !pending && (
                 <RefundPanel
                   view={v}
                   token={token}
@@ -1192,15 +1303,20 @@ export default function Room({
                   }
                 />
               )}
-              {admin && !v.delivered && !returned && !refundActive && (
-                <button
-                  className="primary"
-                  disabled={disabled}
-                  onClick={() => (demo ? update('deliver') : show('deliver'))}
-                >
-                  Mark as delivered <Check />
-                </button>
-              )}
+              {admin &&
+                !personal &&
+                !v.delivered &&
+                !returned &&
+                !refundActive && (
+                  <button
+                    className="primary"
+                    disabled={disabled}
+                    onClick={() => (demo ? update('deliver') : show('deliver'))}
+                  >
+                    {v.eventId ? 'Check in ticket' : 'Mark as delivered'}{' '}
+                    <Check />
+                  </button>
+                )}
               <button className="sub" onClick={receipt}>
                 {demo
                   ? 'Download practice receipt'
@@ -1215,15 +1331,17 @@ export default function Room({
               )}
             </div>
           )}
-          {!done && (
+          {!done && !ticketClosed && (
             <div className="handoff">
               <b>
                 {admin
                   ? 'You’re the seller'
                   : leader
-                    ? guided
-                      ? 'You’re organizing the split'
-                      : 'You’re the customer'
+                    ? collection
+                      ? 'You’re collecting contributions'
+                      : guided || personal
+                        ? 'You’re organizing the split'
+                        : 'You’re the customer'
                     : solo
                       ? 'Paying in full'
                       : (fromSplit
@@ -1236,13 +1354,15 @@ export default function Room({
                     ? v.delivered
                       ? 'Delivery recorded.'
                       : 'Payment confirmed. You can deliver the order.'
-                    : 'Your seller handles delivery.'
+                    : personal
+                      ? 'Payment complete.'
+                      : 'Your seller handles delivery.'
                   : pending
                     ? checkingSignature
                       ? 'We’re checking whether your signature arrived. Keep this page open.'
                       : 'Waiting for a confirmed result. This page updates automatically.'
                     : !running || elapsed
-                      ? 'Check the order status below.'
+                      ? 'Check the payment status below.'
                       : admin
                         ? allocating
                           ? guided
@@ -1258,11 +1378,13 @@ export default function Room({
                                 waitingOn +
                                 ' to join. The group leader manages invitations.'
                         : allocating
-                          ? splitting
-                            ? 'Include yourself if you’re paying. Each friend gets a separate link.'
-                            : guided
-                              ? 'Ada will pay 4 USDC. Tobi will use XLM to cover 6 USDC. Create one private link for each.'
-                              : 'Your seller set the price. Pay yourself or invite friends to cover part of it.'
+                          ? collection
+                            ? 'Add one to five other payers. Only include the amount you want them to send you.'
+                            : allocatingSplit
+                              ? 'Include yourself if you’re paying. Each friend gets a separate link.'
+                              : guided
+                                ? 'Ada will pay 4 USDC. Tobi will use XLM to cover 6 USDC. Create one private link for each.'
+                                : 'Your seller set the price. Pay yourself or invite friends to cover part of it.'
                           : leader
                             ? solo
                               ? 'Use your own wallet to approve the full amount.'
@@ -1277,9 +1399,11 @@ export default function Room({
                                         shares.length +
                                         ' joined. Nobody has paid yet. Open the next private link.'
                                       : 'Each person gets a different private link. Open the first invitation.'
-                                    : own >= 0
-                                      ? 'Invite each friend privately, then choose Pay my share. Start signing once everyone joins.'
-                                      : 'Send each payer their own link. If you’re paying too, select your name below.'
+                                    : collection
+                                      ? 'Send each person their private invite. Once everyone joins, start signing here. Only the contributors sign.'
+                                      : own >= 0
+                                        ? 'Invite each friend privately, then choose Pay my share. Start signing once everyone joins.'
+                                        : 'Send each payer their own link. If you’re paying too, select your name below.'
                             : signing
                               ? mine?.signed
                                 ? 'You’ve signed. Waiting for ' +
@@ -1290,7 +1414,7 @@ export default function Room({
                                     ' of ' +
                                     shares.length +
                                     ' signed. Check your limit and approve the same payment.'
-                                  : 'Check the seller and your share. Payment waits for every signature.'
+                                  : 'Check the recipient and your share. Payment waits for every signature.'
                               : mine && joined(mine)
                                 ? solo
                                   ? 'Review the transaction, then sign with your wallet.'
@@ -1383,7 +1507,9 @@ export default function Room({
             <details className="orderTerms compactOrder">
               <summary>
                 {done
-                  ? 'Order details'
+                  ? personal
+                    ? 'Payment details'
+                    : 'Order details'
                   : v.title + ' · ' + money(v.total) + ' USDC'}{' '}
                 · {v.seller}
                 {terms && ' · Terms'}
@@ -1393,7 +1519,9 @@ export default function Room({
               <code>{v.merchant}</code>
               {!admin && !done && (
                 <small>
-                  Confirm the recipient independently before paying.
+                  {personal
+                    ? 'This name is unverified. Confirm the wallet privately. Payments are final.'
+                    : 'Confirm the recipient independently before paying.'}
                 </small>
               )}
             </details>
@@ -1428,13 +1556,19 @@ export default function Room({
               )}
               <div>
                 <b>Recipient · {v.seller}</b>
+                {personal && v.creator && !collection && (
+                  <details>
+                    <summary>Organizer · {short(v.creator)}</summary>
+                    <code>{v.creator}</code>
+                  </details>
+                )}
                 {demo ? (
                   mine && signing ? null : (
                     <small>Simulated wallet</small>
                   )
                 ) : (
                   <>
-                    {signing ? (
+                    {signing || personal ? (
                       <code>{v.merchant}</code>
                     ) : (
                       <details>
@@ -1448,7 +1582,11 @@ export default function Room({
                       </details>
                     )}
                     <small>
-                      Verify the wallet with the seller. Names are unverified.
+                      {personal
+                        ? collection
+                          ? 'The organizer receives this payment directly. Confirm the wallet privately. Payments are final.'
+                          : 'The organizer supplied this unverified name. Confirm the address with the recipient. Payments are final.'
+                        : 'Verify the wallet with the seller. Names are unverified.'}
                     </small>
                   </>
                 )}
@@ -1488,21 +1626,24 @@ export default function Room({
             </div>
           )}
           {v.blocker && <div role="alert">{v.blocker}</div>}
-          {v.message && !pending && v.message !== v.blocker && (
-            <p className="box">{v.message}</p>
-          )}
+          {v.message &&
+            !pending &&
+            !ticketClosed &&
+            v.message !== v.blocker && <p className="box">{v.message}</p>}
           {pending ? (
             <div className="box paymentCheck" role="status">
               <b>
-                {admin ? 'Hold delivery. ' : ''}Do not pay again or create a
-                replacement.
+                {v.eventId
+                  ? 'Wait for payment confirmation before entry. Do not pay again.'
+                  : (admin ? 'Hold delivery. ' : '') +
+                    'Do not pay again or create a replacement.'}
               </b>
               <p>
                 {demo
                   ? stopped
                     ? 'The signing window closed. The seller waits for evidence before allowing another payment.'
                     : 'All simulated approvals are in. In the live app, only a verified receipt confirms payment.'
-                  : 'This order may still settle. Keep this reference and return here for the result.'}
+                  : 'This payment may still settle. Keep this reference and return here for the result.'}
               </p>
               {!demo && !stale && polling && (
                 <button
@@ -1519,8 +1660,9 @@ export default function Room({
               )}
               {v.escalated && (
                 <p>
-                  Ask the seller to review order {v.reference} with support. The
-                  outcome is still unknown.
+                  Ask {personal ? 'the organizer' : 'the seller'} to review
+                  payment {v.reference} with support. The outcome is still
+                  unknown.
                 </p>
               )}
               {demo && !stopped && <p role="status">Simulating settlement…</p>}
@@ -1529,11 +1671,13 @@ export default function Room({
             <div className="box">
               {demo
                 ? 'The practice deadline passed. Restart the demo to try again.'
-                : 'Checking whether this order can still settle. Do not pay again.'}
+                : v.eventId
+                  ? 'The ticket payment window has ended. Wait for the final status before returning to the event.'
+                  : 'Checking whether this order can still settle. Do not pay again.'}
             </div>
           ) : (
             <>
-              {allocating && leader && !splitting && (
+              {allocating && leader && !allocatingSplit && (
                 <div className="paymentChoice">
                   {guided && (
                     <button
@@ -1572,13 +1716,13 @@ export default function Room({
                   </small>
                 </div>
               )}
-              {allocating && leader && splitting && (
+              {allocating && leader && splitting && !personal && (
                 <button className="text violet" onClick={() => split(false)}>
                   <ArrowLeft />
                   Payment options
                 </button>
               )}
-              {allocating && leader && splitting && (
+              {allocating && leader && allocatingSplit && (
                 <Allocation
                   own={own}
                   setOwn={setOwn}
@@ -1655,8 +1799,12 @@ export default function Room({
               )}
               {open && remaining < 90 && (
                 <div role="alert">
-                  Less than 90 seconds remain. Ask the seller for a fresh
-                  attempt after this one closes.
+                  Less than 90 seconds remain.{' '}
+                  {v.eventId
+                    ? 'There is no longer enough time to start signing. Once this hold expires, return to the event page to check availability.'
+                    : personal
+                      ? 'Wait for confirmation that this payment expired before creating another split.'
+                      : 'Ask the seller for a fresh attempt after this one closes.'}
                 </div>
               )}
               {open && mine && !joined(mine) && (
@@ -1735,7 +1883,7 @@ export default function Room({
               {signing && (
                 <div className="box">
                   <b>Sign by {date(deadline)}</b>
-                  <small>Order closes {date(v.expires)}</small>
+                  <small>Checkout closes {date(v.expires)}</small>
                   {mine ? (
                     <>
                       <p>
@@ -1768,15 +1916,17 @@ export default function Room({
                   {mismatch && (
                     <span role="alert">
                       The payment details changed since you joined. Stop and
-                      contact the seller.
+                      contact {personal ? 'the organizer' : 'the seller'}.
                     </span>
                   )}
                 </div>
               )}
               {unpaid && (
                 <p>
-                  Expiry verified at ledger {v.checkedLedger}. Contact the
-                  seller if you still need the order.
+                  Expiry verified at ledger {v.checkedLedger}.{' '}
+                  {personal || v.eventId
+                    ? 'No contributions settled.'
+                    : 'Contact the seller if you still need the order.'}
                 </p>
               )}
               {failed && (
@@ -1785,12 +1935,16 @@ export default function Room({
                   network fee.
                 </p>
               )}
-              {stopped && (
+              {stopped && !v.eventId && (
                 <p>
-                  This order closed before payment.{' '}
-                  {admin
-                    ? 'Review the order before retrying.'
-                    : 'Ask the seller if the order can be reopened.'}
+                  This payment closed.{' '}
+                  {personal
+                    ? leader
+                      ? 'Start a new split if you still want to collect payment.'
+                      : 'Ask the organizer for a new invitation.'
+                    : admin
+                      ? 'Review the order before retrying.'
+                      : 'Ask the seller if the order can be reopened.'}
                 </p>
               )}
               {restart && (
@@ -1974,6 +2128,7 @@ export default function Room({
                 {leader &&
                   !demo &&
                   !solo &&
+                  !collection &&
                   !modifying &&
                   (open || signing) && (
                     <OwnShareChoice
@@ -2030,7 +2185,7 @@ export default function Room({
                                   mine.asset +
                                   ') leaves your wallet; Varial may display the ' +
                                   money(mine.amount) +
-                                  ' USDC delivered to the seller.'
+                                  ' USDC sent to the recipient.'
                                 : ''}
                           </p>
                         </div>
@@ -2110,13 +2265,13 @@ export default function Room({
               )}
             </div>
           )}
-          {admin && running && !elapsed && !pending && (
+          {(admin || organizer) && running && !elapsed && !pending && (
             <button
               className="text"
               disabled={disabled}
               onClick={() => show('cancel')}
             >
-              Stop collecting
+              {organizer ? 'Cancel split' : 'Stop collecting'}
             </button>
           )}
           {v.ledger && (
@@ -2175,24 +2330,31 @@ export default function Room({
         </section>
         <aside>
           <OrderPaper
+            personal={personal}
             title={v.title}
             merchant={v.seller}
             reference={v.reference}
             total={v.total}
           />
           <div className="box details">
-            <b>Order details</b>
+            <b>{personal ? 'Payment details' : 'Order details'}</b>
             {running && !elapsed && (
               <p>
                 {signing ? 'Sign by' : 'Join by'} {date(deadline)}
               </p>
             )}
             <p>
-              {admin
-                ? 'Track payment here, then deliver the order yourself.'
-                : solo
-                  ? 'You pay the whole order. The seller handles delivery.'
-                  : 'The seller receives the full amount in one transaction and handles delivery.'}
+              {v.eventId
+                ? 'One ticket admits one person. Only a confirmed ticket with a valid entry code can be checked in.'
+                : personal
+                  ? collection
+                    ? 'The organizer receives the entire amount in one payment. Only contributors pay.'
+                    : 'Once everyone signs, the full amount goes directly to the recipient. No one needs to pay up front.'
+                  : admin
+                    ? 'Track payment here, then deliver the order yourself.'
+                    : solo
+                      ? 'You pay the whole order. The seller handles delivery.'
+                      : 'The seller receives the full amount in one transaction and handles delivery.'}
             </p>
             {!demo && (
               <details>
@@ -2230,6 +2392,7 @@ export default function Room({
             qr + '-' + qrItem.generation + '-' + qrItem.address + '-' + v.status
           }
           title={v.title}
+          collection={collection}
           share={qrItem}
           feeLine={feeLine(qr)}
           deadline={date(deadline)}
@@ -2261,24 +2424,43 @@ export default function Room({
           </button>
         </Dialog>
       )}
-      {admin && ['cancel', 'deliver', 'retry'].includes(modal) && (
+      {((admin && ['cancel', 'deliver', 'retry'].includes(modal)) ||
+        (organizer && modal === 'cancel')) && (
         <Dialog
           title={
             modal === 'cancel'
               ? 'Stop collecting?'
               : modal === 'retry'
                 ? 'Retry this order?'
-                : 'Confirm delivery?'
+                : v.eventId
+                  ? 'Check in this ticket?'
+                  : 'Confirm delivery?'
           }
           close={() => !busy && show('')}
         >
           <p>
             {modal === 'cancel'
-              ? 'Stopping does not revoke existing signatures. Wait for a verified outcome before delivering the order or starting over.'
+              ? organizer
+                ? 'Approve with the organizer wallet. Stopping cannot revoke existing signatures. Wait for a verified outcome before paying again.'
+                : v.eventId
+                  ? 'A stopped ticket hold cannot be restarted. Existing signatures cannot be revoked. Wait for payment confirmation before entry.'
+                  : 'Stopping does not revoke existing signatures. Wait for a verified outcome before delivering the order or starting over.'
               : modal === 'retry'
                 ? 'This creates a new attempt on the same order. Old links will stop working. A new split and fresh approvals are required.'
-                : 'Only confirm after you have actually delivered this order. This records delivery without fulfilling the order for you.'}
+                : v.eventId
+                  ? 'Check the order reference, then enter the buyer’s case-sensitive code. Each ticket can be used once.'
+                  : 'Only confirm after you have actually delivered this order. This records delivery without fulfilling the order for you.'}
           </p>
+          {modal === 'deliver' && v.eventId && (
+            <label>
+              Admission code
+              <input
+                autoComplete="off"
+                value={admission}
+                onChange={(e) => setAdmission(e.target.value)}
+              />
+            </label>
+          )}
           <button
             className="primary"
             disabled={disabled}
@@ -2288,7 +2470,9 @@ export default function Room({
               ? 'Stop collecting'
               : modal === 'retry'
                 ? 'Start new attempt'
-                : 'Confirm delivery'}
+                : v.eventId
+                  ? 'Confirm check-in'
+                  : 'Confirm delivery'}
           </button>
         </Dialog>
       )}

@@ -13,6 +13,8 @@ import { DatabaseSync as SnapshotDatabase } from '../edge/database.mjs'
 import { StrKey } from '@stellar/stellar-sdk'
 import { refundUnits } from '../prototype/refund-plan.mjs'
 import { units, combine, verifyReply } from '../prototype/signatures.mjs'
+import { ticketSchedule, holdSeconds } from './ticket-time.mjs'
+import { personalContext, personalOwner } from './checkout-context.mjs'
 import { getNetwork } from './network.mjs'
 
 const secret = () => randomBytes(24).toString('base64url')
@@ -58,7 +60,7 @@ function wallet(value) {
   )
   return value
 }
-// Only authenticated merchant requests may enter issue/recover. The owner
+// Only authenticated orders reach the shared issue path. The owner
 // credential is derived from an installation key, never from a public address.
 const canonical = (s) =>
   label(s, 64, 'order reference').normalize('NFKC').trim().toLowerCase()
@@ -117,6 +119,10 @@ function validate(payload, now) {
     Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440,
     'Choose an expiry between 1 and 1440 minutes.',
   )
+  check(
+    payload.kind !== 'personal' || shares.length >= 2,
+    'Split this payment between at least two people.',
+  )
   const rows = shares.map((s) => ({
     name: label(s?.name, 40, 'participant name'),
     amount: s.amount,
@@ -160,6 +166,11 @@ const fullyRefunded = (o) =>
   !!o.refunded && refundUnits(o.refunded) === units(o.total)
 import { summaryQuery, formatSummary, slots, payerPath } from './reporting.mjs'
 import { retention } from './retention.mjs'
+import {
+  slotKeys,
+  sqliteInventory,
+  sqliteSlotIndex,
+} from './ticket-inventory.mjs'
 const stale = 'Checkout changed. Refresh and try again.'
 const denied = 'This checkout link is invalid.'
 const pending = 'Checking Stellar for confirmation. Do not pay again.'
@@ -194,6 +205,7 @@ export function createStore(
       merchant TEXT NOT NULL, ref TEXT NOT NULL, id TEXT NOT NULL UNIQUE,
       terms TEXT NOT NULL, PRIMARY KEY(merchant,ref)
     );
+    ${sqliteSlotIndex}
     CREATE TABLE IF NOT EXISTS crew_requests(
       merchant TEXT NOT NULL, request TEXT NOT NULL, id TEXT NOT NULL,
       PRIMARY KEY(merchant,request)
@@ -268,10 +280,409 @@ export function createStore(
     check(record, 'No order was found for this wallet and reference.', 404)
     return credentials(record.id)
   }
-  async function issue(payload) {
-    const merchant = wallet(payload.merchant)
+  // Catalogs are immutable, isolated from merchant accounting. Every sale
+  // is an ordinary merchant order with a unique slot and generation.
+  async function publishEvent(p) {
+    const merchant = wallet(p.merchant)
+    check(validKey(p.requestId), 'Invalid event request.')
+    const { eventDate, support } = saleDetails({
+      eventDate: p.eventDate,
+      support: p.support,
+    })
+    const schedule = ticketSchedule(p)
+    check(
+      schedule.salesCloseAt > now(),
+      'Choose a future sales deadline and event start time.',
+    )
+    check(support, 'Include a support contact.')
+    check(
+      Array.isArray(p.tiers) && p.tiers.length >= 1 && p.tiers.length <= 5,
+      'Choose one to five ticket types.',
+    )
+    const tiers = p.tiers.map((t) => {
+      const name = label(t?.name, 32, 'ticket type')
+      check(
+        Number.isSafeInteger(t.capacity) && t.capacity > 0 && t.capacity <= 100,
+        'Set a capacity from 1 to 100.',
+      )
+      check(
+        typeof t.price === 'string' && amount(t.price) > 0n,
+        'Enter a ticket price.',
+      )
+      return { name, price: t.price, capacity: t.capacity }
+    })
+    check(
+      new Set(tiers.map((t) => t.name.toLowerCase())).size === tiers.length,
+      'Give each ticket type a different name.',
+    )
+    const event = {
+      seller: label(p.seller, 60, 'organizer'),
+      title: label(p.title, 60, 'event title'),
+      venue: label(p.venue, 80, 'venue'),
+      merchant,
+      eventDate,
+      ...schedule,
+      support,
+      tiers,
+    }
+    const owner = 'events/' + merchant,
+      ref = digest(p.requestId),
+      terms = JSON.stringify(event)
+    await provider.merchantCheck(
+      merchant,
+      tiers.reduce((a, b) => (amount(a.price) > amount(b.price) ? a : b)).price,
+    )
+    return atomic(() => {
+      const prior = lookup.get(owner, ref)
+      if (prior) {
+        check(
+          prior.terms === terms,
+          'This event request was already used.',
+          409,
+        )
+        return { id: prior.id }
+      }
+      const id = secret()
+      const o = { ...event, id, status: 'catalog', shares: [] }
+      db.prepare(
+        'INSERT INTO crew(id,revision,auth,body,signatures) VALUES(?,0,?,?,?)',
+      ).run(id, '[]', JSON.stringify(o), '{}')
+      db.prepare('INSERT INTO crew_orders VALUES(?,?,?,?)').run(
+        owner,
+        ref,
+        id,
+        terms,
+      )
+      return { id }
+    })
+  }
+
+  function catalog(id) {
+    check(validKey(id), 'Invalid event link.')
+    const record = read.get(id)
+    const e = record && JSON.parse(record.body)
+    check(e?.status === 'catalog', 'Event not found.', 404)
+    return e
+  }
+  function inventory(e) {
+    const prefix = 'tk-' + digest(e.id).slice(0, 24) + '-'
+    const sales = db
+      .prepare(sqliteInventory)
+      .all(slotKeys(e, prefix), e.merchant)
+    const seats = e.tiers.map((t) =>
+      Array.from({ length: t.capacity }, () => ({ generation: 0 })),
+    )
+    for (const { ref, body } of sales) {
+      const [tier, slot, generation] = ref
+        .slice(prefix.length)
+        .split('-')
+        .map(Number)
+      const seat = seats[tier]?.[slot]
+      if (!seat || !(generation > seat.generation)) continue
+      const o = JSON.parse(body)
+      // Never release a signed or submitted transaction based on wall time.
+      const elapsed =
+        !o.hash &&
+        ['open', 'allocating'].includes(o.status) &&
+        now() >= (o.maxTime ?? o.expires)
+      const released =
+        o.purged ||
+        elapsed ||
+        (!o.hash && ['expired', 'cancelled'].includes(o.status)) ||
+        (o.status === 'failed' && o.ledger) ||
+        (o.status === 'unpaid' && o.checkedLedger)
+      seat.previous = elapsed ? o : null
+      seat.generation = generation
+      seat.order = released ? null : o
+    }
+    return { prefix, seats }
+  }
+  // Existing catalogs have only a calendar date. Keep their receipts
+  // recoverable but never infer a future start from a free-text venue.
+  function salesOpen(e) {
+    return now() < e.salesCloseAt && now() + holdSeconds <= e.startsAt
+  }
+  function checkSales(e) {
+    check(salesOpen(e), 'Ticket sales are closed.', 409)
+  }
+  function replayTicket(e, buyer, tier, requestId) {
+    const prior = db
+      .prepare('SELECT id FROM crew_requests WHERE merchant=? AND request=?')
+      .get(e.merchant, digest(requestId))
+    if (!prior) return
+    const row = unpack(read.get(prior.id))
+    const o = row.o
+    const expired =
+      'That hold ended. Choose an available ticket to start a new hold.'
+    check(!o.purged, expired, 410)
+    check(
+      o.eventId === e.id &&
+        o.ticketBuyer === buyer &&
+        o.ticketTier === tier &&
+        o.ticketRequest === requestId,
+      'Choose the ticket type from your original request.',
+      409,
+    )
+    expire(row)
+    check(
+      !['expired', 'cancelled', 'failed', 'unpaid'].includes(o.status) ||
+        inFlight(o),
+      expired,
+      410,
+    )
+    return { id: o.id, leader: leaderKey(credentials(o.id).admin, o.attempt) }
+  }
+  function ticketStatus(o) {
+    if (refundActive(o)) return 'Refund pending'
+    if (fullyRefunded(o)) return 'Refunded'
+    if (o.delivered)
+      return o.refunded ? 'Checked in · Partially refunded' : 'Checked in'
+    if (o.refunded) return 'Partially refunded'
+    if (inFlight(o)) return 'Checking payment'
+    if (o.status === 'settled') return 'Paid · Show entry code'
+    return 'Continue checkout'
+  }
+  async function tickets(p) {
+    check(!getNetwork().isMainnet, 'Tickets are Testnet-only.', 403)
+    if (p.action === 'publishEvent') return publishEvent(p)
+    if (p.action === 'myEvents')
+      return {
+        events: historyPage('events/' + wallet(p.merchant), p.offset, 31).map(
+          (r) => JSON.parse(r.body),
+        ),
+      }
+    const e = catalog(p.id)
+    if (p.action === 'event') {
+      const { seats } = inventory(e)
+      return {
+        ...e,
+        closed: !salesOpen(e),
+        serverTime: now(),
+        tiers: e.tiers.map((t, i) => ({
+          ...t,
+          available: seats[i].filter((s) => !s.order).length,
+        })),
+      }
+    }
+    const buyer = wallet(p.buyer)
+    const result = (id) => ({ id, leader: leaderKey(credentials(id).admin, 1) })
+    if (p.action === 'myTickets') {
+      const links = inventory(e)
+        .seats.flat()
+        .map((s) => s.order)
+        .filter((o) => o?.ticketBuyer === buyer)
+        .map((o) => ({
+          ...result(o.id),
+          title: o.title,
+          reference: o.reference,
+          status: ticketStatus(o),
+        }))
+      return { links }
+    }
+    check(
+      buyer !== e.merchant,
+      'Use a different wallet from the event organizer.',
+    )
+    check(
+      Number.isInteger(p.tier) && e.tiers[p.tier] && validKey(p.requestId),
+      'Select a ticket type.',
+    )
+    const t = e.tiers[p.tier]
+    const requestId = digest(JSON.stringify([e.id, buyer, p.requestId])).slice(
+      0,
+      32,
+    )
+    await provider.merchantCheck(e.merchant, t.price)
+    // Keep SQLite selection and creation under the same writer lock. Edge
+    // snapshots enforce both uniqueness constraints at the durable insert.
+    return atomic(() => {
+      const recovered = replayTicket(e, buyer, p.tier, requestId)
+      if (recovered) return recovered
+      const { prefix, seats } = inventory(e)
+      for (const row of seats)
+        for (const { order } of row) {
+          if (order?.ticketBuyer !== buyer) continue
+          if (
+            order.ticketRequest === requestId ||
+            !['settled', 'failed', 'unpaid'].includes(order.status)
+          ) {
+            check(
+              order.ticketTier === p.tier,
+              'Finish your current ticket checkout first.',
+              409,
+            )
+            return result(order.id)
+          }
+        }
+      checkSales(e)
+      const slot = seats[p.tier].findIndex((s) => !s.order)
+      check(
+        slot >= 0,
+        'No tickets left in this category. Refresh availability.',
+        409,
+      )
+      // Persist an expired hold before reusing the seat. On D1 and PostgreSQL
+      // the earlier row must win its version check before the new insert.
+      // Also release the buyer claim if they switched to another tier.
+      for (const seat of seats.flat())
+        if (
+          seat.previous &&
+          (seat === seats[p.tier][slot] || seat.previous.ticketBuyer === buyer)
+        )
+          expire(unpack(read.get(seat.previous.id)))
+      const reference =
+        prefix + [p.tier, slot, seats[p.tier][slot].generation + 1].join('-')
+      const auth = issue(
+        {
+          merchant: e.merchant,
+          seller: e.seller,
+          title: e.title + ' · ' + t.name,
+          minutes: 15,
+          total: t.price,
+          reference,
+          requestId,
+          eventDate: e.eventDate,
+          quantity: '1',
+          support: e.support,
+          delivery: 'Show your entry code at ' + e.venue,
+          policy: 'Contact the organizer about cancellation or refunds.',
+        },
+        {
+          eventId: e.id,
+          ticketTier: p.tier,
+          ticketSlot: slot,
+          ticketGeneration: seats[p.tier][slot].generation + 1,
+          eventTime: e.eventTime,
+          timeZone: e.timeZone,
+          startsAt: e.startsAt,
+          ticketBuyer: buyer,
+          ticketRequest: requestId,
+          venue: e.venue,
+        },
+      )
+      return result(auth.id)
+    })
+  }
+  // A key lives in its own wallet namespace, never in the order or in
+  // merchant history. Only a wallet proof can replace or revoke it.
+  async function integration(p, charge) {
+    check(!getNetwork().isMainnet, 'Integrations are Testnet-only.', 403)
+    const merchant = wallet(p.merchant)
+    const owner = 'sdk/' + merchant
+    const existing = lookup.get(owner, 'v1')
+    const current = existing && unpack(read.get(existing.id))
+    if (p.action === 'sdkRotate' || p.action === 'sdkRevoke') {
+      const key =
+        p.action === 'sdkRotate' ? 'cc_test_' + merchant + '.' + secret() : null
+      const expires = key ? now() + 7 * 86400 : 0
+      const settings = {
+        status: 'integration',
+        shares: [],
+        expires,
+        keyHash: key ? digest(key) : null,
+      }
+      atomic(() => {
+        if (current) {
+          Object.assign(current.o, settings)
+          save(current)
+        } else if (key) {
+          const id = secret()
+          db.prepare(
+            'INSERT INTO crew(id,revision,auth,body,signatures) VALUES(?,0,?,?,?)',
+          ).run(id, '[]', JSON.stringify({ id, ...settings }), '{}')
+          db.prepare('INSERT INTO crew_orders VALUES(?,?,?,?)').run(
+            owner,
+            'v1',
+            id,
+            'v1',
+          )
+        }
+      })
+      return { key, expires }
+    }
+    check(
+      current?.o.keyHash &&
+        current.o.expires > now() &&
+        typeof p.apiKey === 'string' &&
+        matches(current.o.keyHash, digest(p.apiKey)),
+      'Invalid, revoked or expired Testnet key.',
+      401,
+    )
+    await charge?.(merchant)
+    check(
+      typeof p.reference === 'string' &&
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(p.reference),
+      'Use an order reference of up to 64 letters, digits, dots, underscores or hyphens.',
+    )
+    const ref = canonical(p.reference)
+    if (p.action === 'sdkCreate') {
+      check(
+        typeof p.total === 'string',
+        'Pass the USDC total as a decimal string.',
+      )
+      await issue(
+        {
+          merchant,
+          reference: p.reference,
+          seller: p.seller,
+          title: p.title,
+          total: p.total,
+          minutes: p.minutes ?? 30,
+          support: p.support,
+          policy: p.policy,
+          delivery: p.delivery,
+          requestId: digest('sdk/v1/' + merchant + '/' + ref).slice(0, 32),
+        },
+        undefined,
+        true,
+      )
+    }
+    const found = lookup.get(merchant, ref)
+    const row = found && unpack(read.get(found.id))
+    check(
+      row?.o.integration === true && row.o.merchant === merchant,
+      'SDK checkout not found.',
+      404,
+    )
+    expire(row)
+    if (p.action === 'sdkStatus') await poll(row)
+    const o = row.o
+    const confirmed = o.status === 'settled' && !!o.ledger && !!o.hash
+    const status = inFlight(o) ? 'pending' : o.status
+    return {
+      network: 'testnet',
+      asset: 'USDC',
+      merchant,
+      id: o.id,
+      reference: o.reference,
+      total: o.total,
+      status,
+      attempt: o.attempt,
+      expires: o.expires,
+      confirmed,
+      canFulfill: confirmed && !o.delivered && !refundActive(o) && !o.refunded,
+      refunded: o.refunded ?? '0',
+      refundPending: refundActive(o) === true,
+      ...(confirmed ? { hash: o.hash, ledger: o.ledger } : {}),
+      ...(p.action === 'sdkCreate' &&
+      ['allocating', 'open', 'signing'].includes(status)
+        ? { leader: leaderKey(credentials(o.id).admin, o.attempt) }
+        : {}),
+    }
+  }
+  function issue(payload, ticket, integration = false) {
+    const recipient = wallet(payload.merchant)
+    const personal = payload.action === 'personal'
+    const context = personal
+      ? personalContext(wallet(payload.creator), recipient)
+      : null
+    const merchant = context ? personalOwner(context.creator) : recipient
     const reference = label(payload.reference, 64, 'order reference')
     const ref = canonical(reference)
+    check(
+      ticket || !/^tk-[a-f0-9]{24}-/.test(ref),
+      'Ticket references are reserved.',
+    )
     const seller = label(payload.seller, 80, 'seller name')
     const title = label(payload.title, 100, 'checkout title')
     const { minutes, total, requestId } = payload
@@ -280,16 +691,24 @@ export function createStore(
       Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440,
       'Choose an expiry between 1 and 1440 minutes.',
     )
-    const details = saleDetails(payload)
+    const details = personal ? {} : saleDetails(payload)
     check(
       minutes >= 2,
       'Choose at least two minutes to allow time for signing.',
+    )
+    const value = amount(total)
+    check(
+      context?.kind !== 'personal' || value >= 2n,
+      'Enter at least 0.0000002 USDC for two contributors.',
     )
     const terms = JSON.stringify([
       title,
       seller,
       minutes,
-      String(amount(total)),
+      String(value),
+      ...(personal ? [recipient] : []),
+      ...(ticket ? [ticket] : []),
+      ...(integration ? ['sdk/v1'] : []),
       ...(Object.keys(details).length ? [details] : []),
     ])
     const request = digest(requestId)
@@ -317,19 +736,29 @@ export function createStore(
       )
       return credentials(prior.id)
     }
-    const existing = atomic(replay)
-    if (existing) return existing
-    await provider.merchantCheck(merchant, total)
-    // Re-read both keys under the writer lock, also when two clients issue
-    // concurrently and the eligibility check crossed a process boundary.
-    return atomic(() => {
+    // Tickets already passed the merchant check and hold the writer lock.
+    if (ticket) return insertOrder()
+    return checkedIssue()
+    async function checkedIssue() {
+      const existing = atomic(replay)
+      if (existing) return existing
+      if (personal && provider.recipientCheck)
+        await provider.recipientCheck(recipient, total)
+      else await provider.merchantCheck(recipient, total)
+      // Re-read both keys under the writer lock after the eligibility check.
+      return atomic(insertOrder)
+    }
+    function insertOrder() {
       const prior = replay()
       if (prior) return prior
       const auth = credentials(secret())
       const o = {
         id: auth.id,
         ...details,
-        merchant,
+        ...context,
+        ...ticket,
+        ...(integration ? { integration: true } : {}),
+        merchant: recipient,
         seller,
         title,
         total,
@@ -357,7 +786,7 @@ export function createStore(
         o.id,
       )
       return auth
-    })
+    }
   }
   // Legacy fixture entry point for the original isolated CLI/test flows.
   function create(payload) {
@@ -390,6 +819,8 @@ export function createStore(
     check(idx >= 0, denied, 403)
     const row = unpack(r)
     check(!row.o.purged, retired, 410)
+    // No admin token is ever issued to a personal creator or recipient.
+    check(!row.o.creator || idx !== 0, 'Use the personal split link.', 403)
     row.me =
       idx === 0 ? -1 : row.o.attempt ? (idx === 1 ? -2 : idx - 2) : idx - 1
     return row
@@ -439,6 +870,11 @@ export function createStore(
     save(row)
   }
   async function retry(row, payload) {
+    check(
+      !row.o.eventId,
+      'Choose another available ticket on the event page.',
+      409,
+    )
     const { o } = row
     check(
       o.attempt &&
@@ -453,6 +889,7 @@ export function createStore(
     const attempt = o.attempt + 1
     row.o = {
       ...saleDetails(o),
+      ...(o.integration ? { integration: true } : {}),
       id,
       merchant,
       seller,
@@ -518,48 +955,82 @@ export function createStore(
       throw e
     }
   }
-  function history(merchant, offset = 0, limit = 30) {
+  function historyPage(owner, offset, limit) {
     return db
       .prepare(
         "SELECT c.* FROM crew c JOIN crew_orders m ON c.id=m.id WHERE m.merchant=? AND m.terms!='purged' ORDER BY m.rowid DESC LIMIT ? OFFSET ?",
       )
-      .all(wallet(merchant), limit, offset)
-      .map((record) => {
+      .all(owner, limit, offset)
+  }
+  function personalHistory(creator, offset = 0, limit = 30) {
+    return historyPage(personalOwner(wallet(creator)), offset, limit).map(
+      (record) => {
         const row = unpack(record)
+        const o = row.o
+        check(
+          o.creator === creator,
+          'This split belongs to another wallet.',
+          403,
+        )
         expire(row)
-        const {
-          id,
-          reference,
-          title,
-          total,
-          status,
-          delivered,
-          attempt,
-          expires,
-        } = row.o
         return {
-          id,
-          reference,
-          title,
-          total,
-          status,
-          archived: !!row.o.archived,
-          delivered: !!delivered,
-          ...(row.o.refund && {
-            refunded: row.o.refunded ?? '0',
-            refundStatus: row.o.refund.status,
-          }),
-          paid: status === 'settled' ? total : '0',
-          joined: row.o.shares.filter((s) => s.address).length,
-          signed: row.o.shares.filter((s) => s.signed).length,
-          count: row.o.shares.length,
-          maxTime: row.o.maxTime,
-          serverTime: now(),
-          uncertain: !!inFlight(row.o),
-          attempt,
-          expires,
+          id: o.id,
+          leader: leaderKey(credentials(o.id).admin, o.attempt),
+          attempt: o.attempt,
+          kind: o.kind,
+          creator,
+          merchant: o.merchant,
+          seller: o.seller,
+          title: o.title,
+          total: o.total,
+          status: o.status,
+          reference: o.reference,
+          expires: o.expires,
+          joined: o.shares.filter((s) => s.address).length,
+          count: o.shares.length,
+          uncertain: !!inFlight(o),
         }
-      })
+      },
+    )
+  }
+  function history(merchant, offset = 0, limit = 30) {
+    return historyPage(wallet(merchant), offset, limit).map((record) => {
+      const row = unpack(record)
+      expire(row)
+      const {
+        id,
+        reference,
+        title,
+        total,
+        status,
+        delivered,
+        attempt,
+        expires,
+      } = row.o
+      return {
+        id,
+        reference,
+        title,
+        total,
+        status,
+        ...(row.o.eventId && { eventId: row.o.eventId }),
+        archived: !!row.o.archived,
+        delivered: !!delivered,
+        ...(row.o.refund && {
+          refunded: row.o.refunded ?? '0',
+          refundStatus: row.o.refund.status,
+        }),
+        paid: status === 'settled' ? total : '0',
+        joined: row.o.shares.filter((s) => s.address).length,
+        signed: row.o.shares.filter((s) => s.signed).length,
+        count: row.o.shares.length,
+        maxTime: row.o.maxTime,
+        serverTime: now(),
+        uncertain: !!inFlight(row.o),
+        attempt,
+        expires,
+      }
+    })
   }
   function summary(merchant) {
     const address = wallet(merchant)
@@ -615,6 +1086,11 @@ export function createStore(
         fee,
       } = row.o
       matches.push({
+        ...(row.o.creator && {
+          creator: row.o.creator,
+          kind: row.o.kind,
+          merchant: row.o.merchant,
+        }),
         id,
         reference,
         title,
@@ -661,6 +1137,21 @@ export function createStore(
       uncertain: !!inFlight(o),
       delivered: !!o.delivered,
     }
+    delete result.ticketBuyer
+    delete result.ticketRequest
+    if (
+      o.eventId &&
+      o.status === 'settled' &&
+      o.ledger &&
+      (me === -2 || (me === 0 && o.shares.length === 1)) &&
+      !fullyRefunded(o) &&
+      !o.delivered &&
+      !refundActive(o)
+    )
+      result.admission = invite(
+        leaderKey(credentials(o.id).admin, o.attempt),
+        'admit',
+      ).slice(0, 12)
     delete result.hasActivity
     delete result.retentionDone
     delete result.cancelledAt
@@ -716,7 +1207,12 @@ export function createStore(
       : Number.isInteger(e.payer) && o.shares[e.payer]
         ? e.payer
         : owner
-    const who = index === -1 ? 'The merchant' : o.shares[index]?.name
+    const who =
+      index === -1
+        ? o.creator
+          ? 'The recipient'
+          : 'The merchant'
+        : o.shares[index]?.name
     const reason = who
       ? who + ' needs to check payment readiness.'
       : 'The group payment check did not complete.'
@@ -790,8 +1286,11 @@ export function createStore(
     ) {
       o.status = 'unpaid'
       o.checkedLedger = proof.checkedLedger
-      o.message =
-        'The deadline passed without this payment using the source wallet sequence. No shares settled. The seller may restart the same order.'
+      o.message = o.creator
+        ? 'The deadline passed. No shares settled. Ask the organizer for a new split.'
+        : o.eventId
+          ? 'No shares settled. Check ticket availability to start a new hold.'
+          : 'The deadline passed without this payment using the source wallet sequence. No shares settled. The seller may restart the same order.'
       delete o.blocker
       delete o.escalated
       row.sigs = {}
@@ -811,10 +1310,11 @@ export function createStore(
         now() + Math.min(300, 5 * 2 ** Math.min(6, Math.max(0, o.checks - 2)))
       if (now() - o.reviewSince >= 600) {
         o.escalated = true
-        o.message =
-          'Payment still unconfirmed. Do not repay or deliver. Ask the merchant to review order ' +
-          (o.reference ?? o.id.slice(0, 8)) +
-          ' with support.'
+        o.message = o.creator
+          ? 'Payment still unconfirmed. Do not pay again. Keep this link to check the result.'
+          : 'Payment still unconfirmed. Do not repay or deliver. Ask the merchant to review order ' +
+            (o.reference ?? o.id.slice(0, 8)) +
+            ' with support.'
       }
       save(row)
       return view(row, token)
@@ -861,6 +1361,17 @@ export function createStore(
     return view(row, token)
   }
   const reservedSource = db.prepare('SELECT 1 FROM crew WHERE activeSource=?')
+  function checkSigningTime(o) {
+    check(
+      o.expires - now() >= 90,
+      o.creator
+        ? 'Less than 90 seconds remain. Ask the organizer for a new split after expiry.'
+        : o.eventId
+          ? 'Less than 90 seconds remain. After expiry, check ticket availability again.'
+          : 'Less than 90 seconds remain. Ask the seller to restart after expiry.',
+      409,
+    )
+  }
   async function joinSlot(row, payload) {
     const { o, me } = row
     check(me >= 0, 'Use a participant invitation.', 403)
@@ -869,11 +1380,7 @@ export function createStore(
       'This checkout is no longer open for edits.',
       409,
     )
-    check(
-      o.expires - now() >= 90,
-      'Less than 90 seconds remain. Ask the seller to restart after expiry.',
-      409,
-    )
+    checkSigningTime(o)
     const address = wallet(payload.address),
       asset = payload.asset,
       s = o.shares[me]
@@ -893,7 +1400,9 @@ export function createStore(
           (x, i) =>
             i !== me && (x.address === address || x.expected === address),
         ),
-      'Each participant and the merchant must use a different wallet.',
+      o.creator
+        ? 'Each participant and the recipient must use a different wallet.'
+        : 'Each participant and the merchant must use a different wallet.',
     )
     const multi = asset === 'MULTI'
     if (multi) {
@@ -1006,11 +1515,7 @@ export function createStore(
     }
     if (o.blocker?.owner === me) delete o.blocker
     delete s.needsChange
-    check(
-      o.expires - now() >= 90,
-      'Less than 90 seconds remain. Ask the seller to restart after expiry.',
-      409,
-    )
+    checkSigningTime(o)
     // Legacy CLI fixtures only. Verified merchant orders always wait for the leader.
     if (!o.attempt && o.shares.every((x) => x.address)) return freeze(row)
     save(row)
@@ -1027,11 +1532,7 @@ export function createStore(
         'Wait for everyone to join before starting.',
         409,
       )
-      check(
-        o.expires - now() >= 90,
-        'Less than 90 seconds remain. Ask the seller to restart after expiry.',
-        409,
-      )
+      checkSigningTime(o)
       check(
         !reservedSource.get(o.shares[0].address),
         'This fee payer is still committed to another payment. Wait or change wallets.',
@@ -1207,6 +1708,11 @@ export function createStore(
       'Invalid request.',
     )
     const { action, id, token } = payload
+    if (action === 'personal') {
+      check(!getNetwork().isMainnet, 'Personal links are Testnet-only.', 403)
+      const auth = await issue(payload)
+      return { id: auth.id, leader: leaderKey(auth.admin, 1) }
+    }
     if (action === 'issue') return issue(payload)
     if (action === 'recover') return recover(payload)
     if (action === 'create') return create(payload)
@@ -1252,9 +1758,7 @@ export function createStore(
       allocate(row, payload)
       return view(row, token)
     }
-    if (
-      ['retry', 'cancel', 'deliver', 'archive', 'unarchive'].includes(action)
-    ) {
+    if (['retry', 'deliver', 'archive', 'unarchive'].includes(action)) {
       check(me === -1, 'Only the merchant can manage this order.', 403)
       check(!o.attempt || payload.attempt === o.attempt, stale, 409)
     }
@@ -1290,6 +1794,15 @@ export function createStore(
         'Only confirmed payments can be marked delivered.',
         409,
       )
+      if (o.eventId) {
+        check(!o.delivered, 'This ticket has already been used.', 409)
+        check(
+          payload.admission ===
+            invite(leaderKey(token, o.attempt), 'admit').slice(0, 12),
+          'Check the private admission code.',
+          403,
+        )
+      }
       if (!o.delivered) {
         o.delivered = true
         o.deliveredAt = now()
@@ -1339,7 +1852,14 @@ export function createStore(
       row.auth = JSON.stringify(auth)
       save(row)
     } else if (action === 'cancel') {
-      check(me === -1, 'Only the merchant can cancel.', 403)
+      const organizer = me === -2 && o.creator && !getNetwork().isMainnet
+      check(
+        me === -1 || organizer,
+        'Only the merchant or personal organizer can cancel.',
+        403,
+      )
+      check(!o.attempt || payload.attempt === o.attempt, stale, 409)
+      if (organizer) check(payload.reference === o.reference, stale, 409)
       check(
         ['allocating', 'open', 'signing'].includes(o.status),
         'This checkout can no longer be cancelled.',
@@ -1350,7 +1870,9 @@ export function createStore(
       o.cancelledAt = now()
       o.message = o.hash
         ? 'Collection stopped. Checking payment. Existing signatures cannot be revoked. Do not repay or deliver yet.'
-        : 'The merchant cancelled this checkout.'
+        : organizer
+          ? 'The organizer cancelled this split.'
+          : 'The merchant cancelled this checkout.'
       row.sigs = {}
       save(row)
     } else check(false, 'Unknown checkout action.')
@@ -1433,6 +1955,9 @@ export function createStore(
     handle,
     owner,
     history,
+    integration,
+    tickets,
+    personalHistory,
     summary,
     activity,
     sweep,

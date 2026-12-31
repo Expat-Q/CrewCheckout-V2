@@ -151,7 +151,7 @@ export function CombineAssets({
               {l.assetIssuer && <code>{l.assetIssuer}</code>}
             </p>
           ))}
-          <b>Seller receives {amount} USDC</b>
+          <b>Recipient receives {amount} USDC</b>
           <p>
             Quote expires in {Math.max(0, plan.until - now)}s.{' '}
             {fee === 0n ? 'No network fee for you. ' : ''}

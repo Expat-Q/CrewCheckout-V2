@@ -38,6 +38,7 @@ test('Tab consent survives reload, blocks changed terms, clears on withdrawal an
   await checkConsent(structuredClone(v), 'buyer')
   for (const change of [
     { merchant: 'other' },
+    { kind: 'personal', creator: 'other' },
     { policy: 'changed' },
     { shares: [v.shares[0], { ...v.shares[1], cap: '8' }] },
   ]) {

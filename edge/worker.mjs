@@ -1,4 +1,5 @@
-import { limits } from '../service/gateway.mjs'
+import {serverIntent} from '../service/integration-http.mjs'
+import { accountLimits, limits } from '../service/gateway.mjs'
 import { transact, sweep } from './coordinator.mjs'
 export { transact, sweep }
 import { pilotLimits } from '../service/pilot-limits.mjs'
@@ -8,7 +9,9 @@ import { POST as walletSetup } from '../app/api/setup/route.ts'
 import { POST as readiness } from '../app/api/readiness/route.ts'
 import { sql, now, checkKey, budget as sharedBudget } from './storage.mjs'
 import html from 'crew:html'
-const permit = pilotLimits(limits)
+import sdk from 'crew:sdkmjs'
+import types from 'crew:sdkd.mts'
+const permit = pilotLimits(limits, Date.now, accountLimits)
 function json(body, status = 200, extra = {}) {
   return Response.json(body, {
     status,
@@ -78,8 +81,9 @@ async function respond(req, env) {
       return json({ error: 'Try again in a minute.' }, 429)
     return quote(req)
   }
-  if (url.pathname === '/api/crew' && req.method === 'POST') {
-    const origin = req.headers.get('origin')
+  const server=url.pathname==='/api/v1/checkout'
+  if ((server||url.pathname === '/api/crew') && req.method === 'POST') {
+    const origin = server?url.origin:req.headers.get('origin')
     if (
       !origin ||
       origin !== url.origin ||
@@ -94,6 +98,9 @@ async function respond(req, env) {
     try {
       intent = JSON.parse(raw)
     } catch {}
+    if(server)intent=serverIntent(req,intent)
+    else if(['sdkCreate','sdkStatus'].includes(intent?.action))return json({error:'Use the server SDK.'},403)
+    if(server&&!intent)return json({error:'Check your Testnet key and server request fields.'},401)
     if (
       typeof intent?.action !== 'string' ||
       !Object.hasOwn(limits, intent.action)
@@ -111,7 +118,7 @@ async function respond(req, env) {
       env,
       intent,
       origin,
-      req.headers.get('cookie') || '',
+      server?'':req.headers.get('cookie') || '',
     )
     if (
       ['issue', 'allocate', 'join', 'start', 'sign', 'deliver'].includes(
@@ -129,7 +136,9 @@ async function respond(req, env) {
     if (budget.cookie) answer.headers.append('Set-Cookie', budget.cookie)
     return answer
   }
-  if (url.pathname === '/' && req.method === 'GET')
+  if(req.method==='GET'&&['/sdk/crewcheckout.mjs','/sdk/crewcheckout.d.mts'].includes(url.pathname))
+    return new Response(url.pathname.endsWith('.mjs')?sdk:types,{headers:{'Content-Type':'text/plain; charset=utf-8','X-Content-Type-Options':'nosniff'}})
+  if (['/','/sandbox','/developers'].includes(url.pathname) && req.method === 'GET')
     return new Response(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -185,6 +194,7 @@ export default {
             'Unable to check status. Keep the original link and retry.',
         },
         e.httpStatus || 503,
+        e.httpStatus === 429 ? { 'Retry-After': '60' } : {},
       )
     }
   },

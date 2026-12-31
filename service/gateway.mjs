@@ -9,8 +9,19 @@ function requireThat(ok, message, status = 403) {
       httpStatus: status,
     })
 }
-export const limits = Object.freeze({
+export const accountLimits = Object.freeze({
   issue: 30,
+  sdkRotate: 10,
+  sdkRevoke: 10,
+  sdkCreate: 60,
+  sdkStatus: 240,
+  publishEvent: 10,
+  myEvents: 60,
+  event: 120,
+  reserveTicket: 15,
+  myTickets: 60,
+  personal: 30,
+  personalHistory: 60,
   challenge: 320,
   unlock: 60,
   history: 60,
@@ -35,11 +46,38 @@ export const limits = Object.freeze({
   submitRefund: 30,
   retry: 30,
 })
+// Keep an aggregate ceiling even for anonymous and invalid requests. Give
+// authenticated accounts independent allowances within this process or DB.
+export const limits = Object.freeze(
+  Object.fromEntries(
+    Object.entries(accountLimits).map(([action, n]) => [
+      action,
+      n * (action === 'challenge' ? 2 : action === 'get' ? 4 : 8),
+    ]),
+  ),
+)
+export function localAccounts(now = Date.now) {
+  const usage = new Map()
+  let minute
+  return (action, account) => {
+    const current = Math.floor(now() / 60000)
+    if (current !== minute) {
+      usage.clear()
+      minute = current
+    }
+    const key = action + '/' + account
+    const used = usage.get(key) || 0
+    if (used >= accountLimits[action]) return false
+    usage.set(key, used + 1)
+    return true
+  }
+}
 export function createGateway(
   store,
   now = Date.now,
   sessions = new Map(),
   pending,
+  permit = localAccounts(now),
 ) {
   const lifetime = 30 * 60
   return async function run(data, origin, cookie = '') {
@@ -50,6 +88,25 @@ export function createGateway(
       'Invalid checkout request.',
       400,
     )
+    async function charge(account) {
+      requireThat(
+        await permit(action, account),
+        'Too many requests. Try again in a minute.',
+        429,
+      )
+    }
+    if (['sdkCreate', 'sdkStatus', 'sdkRotate', 'sdkRevoke'].includes(action)) {
+      requireThat(!getNetwork().isMainnet, 'Integrations are Testnet-only.')
+      if (action === 'sdkRotate' || action === 'sdkRevoke') {
+        requireThat(
+          typeof merchant === 'string' && merchant.length === 56,
+          'Connect the receiving wallet.',
+        )
+        verify(intent, proof, origin, merchant, pending)
+        await charge(merchant)
+      }
+      return { body: await store.integration(intent, charge) }
+    }
     if (action === 'challenge')
       return { body: challenge(data.intent, data.signer, origin, pending) }
     const current = now()
@@ -78,6 +135,64 @@ export function createGateway(
       }
     }
     if (action === 'logout') return response({ ok: true })
+    if (
+      [
+        'event',
+        'publishEvent',
+        'myEvents',
+        'reserveTicket',
+        'myTickets',
+      ].includes(action)
+    ) {
+      requireThat(!getNetwork().isMainnet, 'Tickets are Testnet-only.')
+      if (action === 'event') return response(await store.tickets(intent))
+      const signer = ['reserveTicket', 'myTickets'].includes(action)
+        ? intent.buyer
+        : merchant
+      requireThat(
+        typeof signer === 'string' && signer.length === 56,
+        'Connect your wallet.',
+      )
+      verify(intent, proof, origin, signer, pending)
+      await charge(signer)
+      if (action === 'myEvents') {
+        const offset = intent.offset ?? 0
+        requireThat(
+          Number.isSafeInteger(offset) && offset >= 0 && offset <= 1000000,
+          'Invalid page.',
+          400,
+        )
+        const { events } = await store.tickets({ ...intent, offset })
+        return response(
+          { events: events.slice(0, 30), hasMore: events.length > 30 },
+          signer,
+        )
+      }
+      return response(await store.tickets(intent), signer)
+    }
+    if (action === 'personal' || action === 'personalHistory') {
+      requireThat(!getNetwork().isMainnet, 'Personal links are Testnet-only.')
+      const { creator, offset = 0 } = intent
+      requireThat(
+        typeof creator === 'string' && creator.length === 56,
+        'Connect the wallet creating this split.',
+      )
+      const prove = action === 'personal' || owner !== creator || !!proof
+      if (prove) verify(intent, proof, origin, creator, pending)
+      await charge(creator)
+      if (action === 'personal')
+        return response(await store.handle(intent), creator)
+      requireThat(
+        Number.isSafeInteger(offset) && offset >= 0 && offset <= 1000000,
+        'Check the split history page.',
+        400,
+      )
+      const orders = store.personalHistory(creator, offset, 31)
+      return response(
+        { orders: orders.slice(0, 30), hasMore: orders.length > 30 },
+        prove ? creator : null,
+      )
+    }
     if (['issue', 'recover', 'history'].includes(action)) {
       requireThat(
         typeof merchant === 'string' && merchant.length === 56,
@@ -85,6 +200,7 @@ export function createGateway(
       )
       const prove = action === 'issue' || owner !== merchant || !!proof
       if (prove) verify(intent, proof, origin, merchant, pending)
+      await charge(merchant)
       if (action === 'history') {
         const { offset = 0 } = intent
         requireThat(
@@ -127,6 +243,7 @@ export function createGateway(
       )
       const prove = owner !== payer || !!proof
       if (prove) verify(intent, proof, origin, payer, pending)
+      await charge(payer)
       const items = store.activity(payer, offset, 31, before)
       return response(
         {
@@ -138,6 +255,22 @@ export function createGateway(
       )
     }
     const seller = store.owner(id, token)
+    if (action === 'cancel' && !seller) {
+      requireThat(!getNetwork().isMainnet, 'Personal links are Testnet-only.')
+      const view = await store.handle({ id, token, action: 'get' })
+      requireThat(
+        view.me === -2 && view.creator,
+        'Only the organizer can cancel a split.',
+      )
+      verify(intent, proof, origin, view.creator, pending)
+      await charge(view.creator)
+      requireThat(
+        view.reference === intent.reference && view.attempt === intent.attempt,
+        'Split changed. Refresh before cancelling.',
+        409,
+      )
+      return response(await store.handle(intent), view.creator)
+    }
     if (
       ['unlock', 'cancel', 'deliver', 'retry', 'archive', 'unarchive'].includes(
         action,
@@ -145,6 +278,7 @@ export function createGateway(
     ) {
       requireThat(seller, 'Only the seller can manage this order.')
       verify(intent, proof, origin, seller, pending)
+      await charge(seller)
       if (action === 'unlock') return response({ ok: true }, seller)
       const view = await store.handle({ id, token, action: 'get' })
       requireThat(
@@ -160,6 +294,7 @@ export function createGateway(
         'Unlock this order with the seller wallet.',
         401,
       )
+      await charge(seller)
       return response(await store.handle(intent))
     }
     if (seller) {
@@ -179,6 +314,7 @@ export function createGateway(
         'Verify the paying wallet.',
       )
       verify(intent, proof, origin, intent.address, pending)
+      await charge(intent.address)
       const view = await store.handle({ action: 'get', id, token })
       requireThat(
         view.me === -2 &&
@@ -200,6 +336,7 @@ export function createGateway(
         'Verify your original wallet.',
       )
       verify(intent, proof, origin, intent.address, pending)
+      await charge(intent.address)
     }
     if (action === 'join') {
       requireThat(
@@ -207,6 +344,7 @@ export function createGateway(
         'Connect your own wallet.',
       )
       verify(intent, proof, origin, intent.address, pending)
+      await charge(intent.address)
       const view = await store.handle({ action: 'get', id, token })
       const index = view.me
       const minFee = index === 0 ? 100 * view.shares.length : 0

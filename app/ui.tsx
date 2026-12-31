@@ -206,12 +206,14 @@ export function OrderPaper({
   reference,
   total,
   preview = false,
+  personal = false,
 }: {
   title: string
   merchant: string
   reference: string
   total: string
   preview?: boolean
+  personal?: boolean
 }) {
   return (
     <div className="orderPaper">
@@ -222,7 +224,7 @@ export function OrderPaper({
         <h2>{title || 'Your order'}</h2>
         <small>{reference}</small>
         <div className="spread">
-          <b>Order total</b>
+          <b>{personal ? 'Payment total' : 'Order total'}</b>
           <b>{total ? money(total) + ' USDC' : '—'}</b>
         </div>
         {preview && <p>Pay in full or split with friends</p>}

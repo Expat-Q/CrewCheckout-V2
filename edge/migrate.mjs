@@ -76,7 +76,12 @@ if (
   closeSync(openSync(dest, 'wx', 0o600))
   const target = new DatabaseSync(dest)
   try {
-    for (const file of ['0000_checkout.sql', '0001_orders.sql'])
+    for (const file of [
+      '0000_checkout.sql',
+      '0001_orders.sql',
+      '0002_payer_activity.sql',
+      '0003_ticket_inventory.sql',
+    ])
       target.exec(
         readFileSync(new URL('./drizzle/' + file, import.meta.url), 'utf8'),
       )

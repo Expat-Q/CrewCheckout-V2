@@ -50,7 +50,9 @@ export function useOwnShare(
       } catch {}
   }
   return [
-    value && view ? view.shares.findIndex((s) => signature(s) === value) : -1,
+    value && view && view.kind !== 'collection'
+      ? view.shares.findIndex((s) => signature(s) === value)
+      : -1,
     choose,
   ]
 }
@@ -107,14 +109,14 @@ type Draft = {
   fee: number
   custom: boolean
 }
-function readSplit(key: string): Draft | undefined {
+function readSplit(key: string, minimum: number): Draft | undefined {
   try {
     const d = JSON.parse(sessionStorage.getItem(key) || 'null')
     if (
       d &&
       d.until > Date.now() &&
       Array.isArray(d.rows) &&
-      d.rows.length >= 2 &&
+      d.rows.length >= minimum &&
       d.rows.length <= 5 &&
       d.rows.every(
         (r: Row) => typeof r.name === 'string' && typeof r.amount === 'string',
@@ -155,13 +157,17 @@ export function Allocation({
   disabled: boolean
   submit: (shares: Share[]) => void
 }) {
+  const collection = view.kind === 'collection'
+  const minimum = collection ? 1 : 2
   const correcting = view.status === 'open'
   const key =
     !demo && !correcting ? 'crew-split-v1-' + view.id + '-' + view.attempt : ''
-  const [saved, save] = useState(() => (key ? readSplit(key) : undefined))
+  const [saved, save] = useState(() =>
+    key ? readSplit(key, minimum) : undefined,
+  )
   const [restored, notice] = useState(false)
   const [rows, set] = useState<Row[]>(() => {
-    const sample = (demo || correcting) && view.shares.length >= 2
+    const sample = (demo || correcting) && view.shares.length >= minimum
     const total = units(view.total)
     const pair = demo && !sample && total === 100000000n
     return (
@@ -169,7 +175,7 @@ export function Allocation({
         ? view.shares.map((s) => s.amount)
         : pair
           ? ['4', '6']
-          : divide(view.total, 2)
+          : divide(view.total, total < 2n ? minimum : 2)
     ).map((amount, id) => ({
       id,
       amount,
@@ -265,7 +271,10 @@ export function Allocation({
       (s.expected === view.merchant ||
         shares.some((p, j) => i !== j && p.expected === s.expected))
     )
-      return ['expected', 'Each payer and the seller need a different wallet.']
+      return [
+        'expected',
+        'Each payer and the recipient need a different wallet.',
+      ]
   })
   function edit(
     id: number,
@@ -348,7 +357,7 @@ export function Allocation({
           <button
             className="text violet"
             onClick={() => {
-              identify(saved.own)
+              identify(collection ? -1 : saved.own)
               set(saved.rows)
               setFee(saved.fee)
               toggle(saved.custom)
@@ -373,7 +382,7 @@ export function Allocation({
             'Re-enter restricted wallet addresses before inviting.'}
         </small>
       )}
-      {!demo && (
+      {!demo && !collection && (
         <OwnShareChoice
           planning
           shares={shares}
@@ -468,14 +477,15 @@ export function Allocation({
             <button
               aria-label={'Remove participant ' + (i + 1)}
               className="icon"
-              disabled={rows.length === 2}
+              disabled={rows.length <= minimum}
               onClick={() => {
                 touched.current = true
                 setUndo({ rows, fee, self })
                 const rest = rows.filter((x) => x.id !== r.id)
                 set(rest)
                 if (self === r.id) identify(-1)
-                if (fee === r.id) setFee(demo ? rest[0].id : -1)
+                if (fee === r.id || rest.length === 1)
+                  setFee(demo || rest.length === 1 ? rest[0].id : -1)
               }}
             >
               <X />

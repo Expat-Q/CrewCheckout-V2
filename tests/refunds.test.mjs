@@ -4,11 +4,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { Keypair, TransactionBuilder, Networks } from '@stellar/stellar-sdk'
+import { Keypair } from '@stellar/stellar-sdk'
 import { refundPlan, refundUnits } from '../prototype/refund-plan.mjs'
 import { createStore } from '../service/store.mjs'
 import { createGateway } from '../service/gateway.mjs'
-import { getNetwork } from '../service/network.mjs'
+import { paymentLedger } from './fixtures/payments.mjs'
 import * as stellar from '../service/stellar.mjs'
 
 test('refund rounding always reconciles, preserves caps and deterministic ties', () => {
@@ -65,107 +65,12 @@ test('seller-only refund from an actual signed order, competing submissions, res
       origin,
     )
   }
-  const asset = {
-    asset_code: 'USDC',
-    asset_type: 'credit_alphanum4',
-    asset_issuer: getNetwork().usdcIssuer,
-  }
-  const sent = [],
-    receipts = new Map(),
-    ops = new Map()
-  const page = (records) => ({ _embedded: { records } })
-  let delayed = false,
-    blocked = false,
-    memo = false,
-    limited = false,
-    sequence = 3
-  const parse = (s) => TransactionBuilder.fromXDR(s, Networks.TESTNET)
-  function include(signed) {
-    const tx = parse(signed),
-      hash = Buffer.from(tx.hash()).toString('hex')
-    if (tx.source === merchant) sequence++
-    receipts.set(hash, {
-      hash,
-      ledger: 100 + receipts.size,
-      envelope_xdr: signed,
-      source_account: tx.source,
-      source_account_sequence: tx.sequence,
-      successful: true,
-      fee_charged: '200',
-      // Two successful classic payment operations.
-      result_xdr:
-        'AAAAAAAAAMgAAAAAAAAAAgAAAAAAAAABAAAAAAAAAAAAAAABAAAAAAAAAAA=',
-    })
-    ops.set(
-      hash,
-      page(
-        tx.operations.map((op) => ({
-          ...asset,
-          transaction_hash: hash,
-          transaction_successful: true,
-          source_account: op.source,
-          from: op.source,
-          to: op.destination,
-          type: 'payment',
-          amount: op.amount,
-        })),
-      ),
-    )
-  }
-  t.mock.method(globalThis, 'fetch', async (url, opts) => {
-    const { origin, pathname } = new URL(url)
-    assert.equal(origin, 'https://horizon-testnet.stellar.org')
-    const [, where, id, sub] = pathname.split('/')
-    if (where === 'accounts')
-      return Response.json(
-        {
-          account_id: id,
-          data:
-            memo && id === payers[1].publicKey()
-              ? { 'config.memo_required': 'MQ==' }
-              : {},
-          sequence: String(id === merchant ? sequence : 3),
-          signers: [{ key: id, type: 'ed25519_public_key', weight: 1 }],
-          thresholds: { low_threshold: 1, med_threshold: 1 },
-          subentry_count: 1,
-          num_sponsoring: 0,
-          num_sponsored: 0,
-          balances: [
-            { asset_type: 'native', balance: '10', selling_liabilities: '0' },
-            {
-              ...asset,
-              is_authorized: !(blocked && id === payers[0].publicKey()),
-              limit: limited && id === payers[1].publicKey() ? '15' : '100',
-              balance: '15',
-              buying_liabilities: '0',
-              selling_liabilities: '0',
-            },
-          ],
-        },
-        { headers: { 'latest-ledger': '210' } },
-      )
-    if (where === 'ledgers')
-      return Response.json(
-        page([
-          {
-            sequence: 209,
-            closed_at: new Date(time * 1000).toISOString(),
-            base_reserve_in_stroops: 5000000,
-            base_fee_in_stroops: 100,
-          },
-        ]),
-      )
-    assert.equal(where, 'transactions')
-    if (opts.method === 'POST') {
-      const signed = opts.body.get('tx')
-      sent.push(signed)
-      if (!delayed) include(signed)
-      return new Response(null, { status: 504 })
-    }
-    return receipts.has(id)
-      ? Response.json((sub ? ops : receipts).get(id))
-      : new Response(null, { status: 404 })
-  })
+  const { state, parse, include, sent, receipts } = paymentLedger(
+    t,
+    merchant,
+    payers,
+    now,
+  )
   const reference = 'refund-1'
   const {
     body: { id, admin: token },
@@ -244,15 +149,15 @@ test('seller-only refund from an actual signed order, competing submissions, res
   receipts.get(paid.hash).successful = false
   await assert.rejects(prepare(paid, '2'))
   receipts.get(paid.hash).successful = true
-  blocked = true
+  state.blocked = true
   await assert.rejects(prepare(paid, '2'), /Ada.*trustline/)
-  blocked = false
-  memo = true
+  state.blocked = false
+  state.memo = true
   await assert.rejects(prepare(paid, '2'), /Tobi.*memo/)
-  memo = false
-  limited = true
+  state.memo = false
+  state.limited = true
   await assert.rejects(prepare(paid, '2'), /Tobi.*receiving limit/)
-  limited = false
+  state.limited = false
   assert.equal(sent.length, 1)
   const prepared = await prepare(paid, '2')
   const plan = prepared.refund
@@ -266,7 +171,7 @@ test('seller-only refund from an actual signed order, competing submissions, res
   const submit = (r, k = seller) =>
     admin('submitRefund', { hash: r.hash, signed: sign(r.unsigned, k) })
   await assert.rejects(submit(plan, payers[0]), /signature/)
-  delayed = true
+  state.delayed = true
   const results = await Promise.allSettled([submit(plan), submit(plan)])
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
   assert.equal(sent.length, 2)

@@ -26,6 +26,10 @@ const questions = [
     'Use it when the seller must sell the whole booking together and everyone has a wallet and can sign at the same time. Nobody has to pay upfront and chase reimbursements. For seats that can be sold individually, separate links let each buyer pay on their own schedule.',
   ],
   [
+    'Can I split a payment without a seller link?',
+    'Choose Split a payment with friends. Pay another Stellar wallet together or collect contributions in your own wallet. Check the receiving address independently. Personal payments are final and do not include refunds.',
+  ],
+  [
     'Who sends the invitations?',
     'The seller sends a private link to one customer. That customer can pay in full or split the bill. The organizer adds each payer, chooses whether to take a share and sends each friend a private invitation.',
   ],
@@ -220,6 +224,7 @@ export default function Landing({
             <button data-route="uses" onClick={() => scroll('uses')}>
               Use cases
             </button>
+            {!offline && <a href="/developers">Developers</a>}
             <button data-route="faq" onClick={() => scroll('questions')}>
               FAQ
             </button>
@@ -289,9 +294,13 @@ export default function Landing({
                 'Practice mode · No real funds'
               ) : (
                 <>
-                  Built for <b>Stellar Mainnet</b> (Real USDC) &amp;{' '}
-                  <b>Testnet Sandbox</b> (Free practice).{' '}
-                  {hosted && <a href="/start">Choose mode →</a>}
+                  <a
+                    href={hosted ? '/sandbox#split' : '#split'}
+                    data-route="split"
+                  >
+                    Split a payment with friends →
+                  </a>{' '}
+                  <span>Stellar Testnet · No real funds</span>
                 </>
               )}
             </p>

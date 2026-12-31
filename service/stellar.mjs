@@ -205,31 +205,41 @@ function signer(address, a) {
     )
   }
 }
-export async function merchantCheck(merchant, total) {
+export function merchantCheck(merchant, total) {
+  return checkDestination(merchant, total, true)
+}
+// A personal recipient never signs or administers the order. Only participants
+// spending funds must meet the single-signer requirement for these links.
+export async function recipientCheck(recipient, total) {
+  check(!getNetwork().isMainnet, 'Personal links are Testnet-only.')
+  await checkDestination(recipient, total, false)
+}
+async function checkDestination(address, total, business) {
   try {
-    await validateMerchant(merchant, total)
+    await validateDestination(address, total, business)
   } catch (error) {
     if (!error.retryable) error.merchant = true
     throw error
   }
 }
-async function validateMerchant(merchant, total) {
-  const { a, credit } = await account(merchant)
-  signer(merchant, a)
+async function validateDestination(address, total, business) {
+  const { a, credit } = await account(address)
+  if (business) signer(address, a)
+  const who = business ? 'merchant' : 'recipient'
   check(
     a.data?.['config.memo_required'] !== 'MQ==',
-    'Use a merchant address that accepts payments without a memo.',
+    'Use a ' + who + ' address that accepts payments without a memo.',
   )
   check(
     credit?.is_authorized === true,
-    'The merchant needs an authorized testnet USDC trustline.',
+    'The ' + who + ' needs an authorized testnet USDC trustline.',
   )
   check(
     units(credit.limit) -
       balance(credit.balance) -
       balance(credit.buying_liabilities) >=
       units(total),
-    'The merchant USDC trustline cannot receive the full amount.',
+    'The ' + who + ' USDC trustline cannot receive the full amount.',
   )
 }
 
@@ -487,7 +497,9 @@ async function snapshot(view, opFee = defaultFee) {
     Promise.all(
       view.shares.map((s, i) => forPayer(i, () => account(s.address))),
     ),
-    merchantCheck(view.merchant, view.total),
+    view.creator
+      ? recipientCheck(view.merchant, view.total)
+      : merchantCheck(view.merchant, view.total),
     routes(view.shares),
   ])
   for (const [i, data] of accounts.entries()) {

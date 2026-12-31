@@ -189,6 +189,7 @@ export function LeaderShare({
   )
 }
 export function Invitation({
+  collection,
   share,
   title,
   url,
@@ -201,6 +202,7 @@ export function Invitation({
   feeLine,
   deadline,
 }: {
+  collection?: boolean
   share: Share
   title: string
   url?: string
@@ -235,7 +237,7 @@ export function Invitation({
     ' ' +
     (locked ? 'Sign by ' : 'Join before ') +
     deadline +
-    '. Use Varial on Stellar Testnet. Keep your link private.'
+    '. Use a Stellar Testnet wallet. Keep your link private.'
   const hint =
     share.address && url
       ? 'Joined with ' + short(share.address)
@@ -288,7 +290,7 @@ export function Invitation({
                 report={report}
                 reminder={share.signed ? undefined : 'Reminder · ' + text}
               />
-              {!locked && !share.address && !share.joined && (
+              {!collection && !locked && !share.address && !share.joined && (
                 <small>
                   Is this your share? Close this window and choose your name
                   under “Are you paying too?”

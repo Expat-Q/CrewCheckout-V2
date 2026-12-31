@@ -19,7 +19,7 @@ const app = await build({
     resolveDir: process.cwd(),
     loader: 'tsx',
     contents:
-      'import {createRoot} from "react-dom/client";import "./app/styles.css";import Checkout from "./app/checkout";createRoot(document.getElementById("app")).render(<Checkout/>)',
+      'import {createRoot} from "react-dom/client";import "./app/styles.css";import Checkout from "./app/checkout";import Developers from "./app/developers/page";createRoot(document.getElementById("app")).render(location.pathname==="/developers"?<Developers/>:<Checkout/>)',
   },
   write: false,
   outdir: 'out',
@@ -49,6 +49,8 @@ await build({
     {
       name: 'crew',
       setup(b) {
+        b.onResolve({filter:/^crew:sdk/},args=>({path:args.path.slice(8),namespace:'sdk'}))
+        b.onLoad({filter:/.*/,namespace:'sdk'},args=>({loader:'text',contents:readFileSync('public/sdk/crewcheckout.'+args.path,'utf8')}))
         b.onResolve({ filter: /^crew:html$/ }, () => ({
           path: 'html',
           namespace: 'page',

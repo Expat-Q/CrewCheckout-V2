@@ -205,6 +205,7 @@ export function Payment({
   useEffect(() => {
     if (!combined && converted && !quoted && !busy && !error) void quote()
   }, [combined, converted, quoted, busy, error, quote])
+  const personal = view.kind === 'personal' || view.kind === 'collection'
   const holdings = walletAssets.filter((h) => units(h.available) > 0n)
   const canCombine =
     !demo && !isMainnet && !walletNeeded && holdings.length >= 2
@@ -216,9 +217,16 @@ export function Payment({
     { code: 'XLM' },
     ...extraTokens.map((a) => ({ code: a.code, issuer: a.issuer })),
   ]
+  if (personal && addr === view.merchant)
+    return (
+      <div className="box" role="alert">
+        The receiving wallet cannot pay a share. Send this link to the person
+        named above or switch to a different wallet.
+      </div>
+    )
   return (
     <>
-      {!demo && !isMainnet && (
+      {!demo && !isMainnet && !personal && (
         <div className="fine" role="status">
           Refunds go to your original wallet in test USDC, even if you pay with
           another asset.
@@ -328,7 +336,7 @@ export function Payment({
       </div>
       {!demo && (
         <div className="approvalGuide">
-          <b>Two approvals in Varial</b>
+          <b>Two wallet approvals</b>
           <ol>
             <li>Sign a message to join. No funds move or get reserved.</li>
             <li>
@@ -509,6 +517,7 @@ export function Payment({
           )}
           {!demo && (
             <WalletCheck
+              personal={personal}
               report={report}
               address={addr}
               asset={asset}
@@ -579,8 +588,8 @@ export function Payment({
             )}
             <div className="payBar">
               <small className="payTo">
-                {mine.name} → {view.seller} · Seller gets {money(mine.amount)}{' '}
-                USDC
+                {mine.name} → {view.seller} · Recipient gets{' '}
+                {money(mine.amount)} USDC
               </small>
               <small>
                 {converted && units(cap) > 0n

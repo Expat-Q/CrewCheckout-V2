@@ -20,6 +20,8 @@ let worker = (
 let db = new DatabaseSync(':memory:')
 db.exec(readFileSync('edge/drizzle/0000_checkout.sql', 'utf8'))
 db.exec(readFileSync('edge/drizzle/0001_orders.sql', 'utf8'))
+db.exec(readFileSync('edge/drizzle/0002_payer_activity.sql', 'utf8'))
+db.exec(readFileSync('edge/drizzle/0003_ticket_inventory.sql', 'utf8'))
 const env = {
   CREW_ORDER_KEY: randomBytes(32).toString('hex'),
   DB: {
@@ -187,7 +189,12 @@ for (const { payload } of db.prepare('SELECT payload FROM crew_order').all()) {
     (legacyData[k] ??= []).push(...rows)
 }
 const target = new DatabaseSync(':memory:')
-for (const file of ['0000_checkout.sql', '0001_orders.sql'])
+for (const file of [
+  '0000_checkout.sql',
+  '0001_orders.sql',
+  '0002_payer_activity.sql',
+  '0003_ticket_inventory.sql',
+])
   target.exec(readFileSync('edge/drizzle/' + file, 'utf8'))
 const legacy = { key: env.CREW_ORDER_KEY, data: legacyData }
 await assert.rejects(

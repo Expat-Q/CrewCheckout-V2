@@ -3,7 +3,7 @@
 // never the process budget. Do not trust forwarding headers as client identity.
 import { randomBytes } from 'node:crypto'
 
-export function pilotLimits(budgets, now = Date.now) {
+export function pilotLimits(budgets, now = Date.now, browser = budgets) {
   let minute = -1
   const clients = new Map()
   const scope = Object.hasOwn(budgets, 'readiness')
@@ -21,6 +21,12 @@ export function pilotLimits(budgets, now = Date.now) {
     }
     if (!Object.hasOwn(budgets, action) || remaining[action] <= 0)
       return { allowed: false }
+    // Server requests have no browser cookie. Charge the merchant separately
+    // once the API key has been checked by the integration store.
+    if (action === 'sdkCreate' || action === 'sdkStatus') {
+      remaining[action]--
+      return { allowed: true }
+    }
     let id = req.headers
       .get('cookie')
       ?.split(';')
@@ -41,7 +47,7 @@ export function pilotLimits(budgets, now = Date.now) {
     }
     const usage = clients.get(id)
     usage[action] = (usage[action] ?? 0) + 1
-    if (usage[action] > Math.ceil(budgets[action] / 4))
+    if (usage[action] > Math.ceil(browser[action] / 4))
       return { allowed: false }
     remaining[action]--
     return { allowed: true, cookie }

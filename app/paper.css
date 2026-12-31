@@ -1238,3 +1238,14 @@ body .room .receiptNext .personalTotal {
     transform: none !important;
   }
 }
+
+@media (max-width: 560px) {
+  body .business .workbar nav:has(a[href="#tickets"]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+  }
+  body .business .workbar nav:has(a[href="#tickets"]) button {
+    display: none;
+  }
+}

@@ -11,6 +11,9 @@ export function SandboxHome() {
         </a>
         <div className="labNav">
           <a href="/start">Choose mode</a>
+          <a href="/developers">Developers</a>
+          <a href="#tickets">Sell tickets</a>
+          <a href="#splits">My splits</a>
           <a href="#activity">My activity</a>
           <a href="/mainnet">Mainnet</a>
         </div>
@@ -20,6 +23,17 @@ export function SandboxHome() {
         <h1>Try CrewCheckout</h1>
         <p>Choose a walkthrough or bring your own test wallets.</p>
         <div className="labChoices">
+          <section>
+            <Wallet aria-hidden="true" />
+            <h2>Split with friends</h2>
+            <p>
+              Pay a recipient together or collect contributions in your own
+              wallet.
+            </p>
+            <a className="primary" href="#split">
+              Split a payment <ArrowRight />
+            </a>
+          </section>
           <section>
             <Play aria-hidden="true" />
             <h2>Practice without a wallet</h2>
@@ -34,7 +48,7 @@ export function SandboxHome() {
           </section>
           <section>
             <Wallet aria-hidden="true" />
-            <h2>Test with wallets</h2>
+            <h2>Accept payments</h2>
             <p>
               Use Varial on Stellar Testnet. Each buyer needs a separate wallet
               to join and sign.

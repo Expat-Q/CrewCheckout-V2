@@ -1,3 +1,4 @@
+import { sqliteInventory } from '../service/ticket-inventory.mjs'
 // A request-scoped snapshot for the fixed statements in service/store.mjs.
 // Persistence and cross-request isolation belong to the D1 compare-and-swap
 // boundary. Never submit a transaction until the pending snapshot is durable.
@@ -60,6 +61,22 @@ export class DatabaseSync {
         all: () => db.crew.filter((r) => !r.hash).map((r) => ({ id: r.id })),
       }
     switch (normalize(sql)) {
+      case normalize(sqliteInventory):
+        // The durable query already selected one generation per slot. A
+        // request replay can additionally preload one older generation.
+        return {
+          all: (keys, merchant) => {
+            const slots = new Set(JSON.parse(keys))
+            const bodies = new Map(db.crew.map((c) => [c.id, c.body]))
+            return db.orders
+              .filter(
+                (o) =>
+                  o.merchant === merchant &&
+                  slots.has(o.ref.slice(0, o.ref.lastIndexOf('-') + 1)),
+              )
+              .map((o) => ({ ref: o.ref, body: bodies.get(o.id) }))
+          },
+        }
       case 'select * from crew where id=?':
         return { get: (id) => match(db.crew, (r) => r.id === id) }
       case 'select 1 from crew_orders limit 1':
@@ -133,7 +150,7 @@ export class DatabaseSync {
                 if (r.nextPoll > due) return false
                 const o = JSON.parse(r.body)
                 return (
-                  ['ready','pending'].includes(o.refund?.status) ||
+                  ['ready', 'pending'].includes(o.refund?.status) ||
                   (r.hash != null &&
                     ['pending', 'expired', 'cancelled'].includes(o.status)) ||
                   (['open', 'allocating', 'signing'].includes(o.status) &&

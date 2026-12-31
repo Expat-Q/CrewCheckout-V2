@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ShoppingBag,
   FilePlus2,
+  Ticket,
   FlaskConical,
   ReceiptText,
   Wallet,
@@ -37,6 +38,10 @@ import { PasskeyWalletPanel } from './passkey-panel'
 import { LeaderShare } from './invites'
 import { authorized } from './identity'
 import { WalletCheck } from './wallet-check'
+import { DeveloperKeys } from './developer-keys'
+import { Tickets } from './tickets'
+import { CheckIn } from './checkin'
+import { PersonalSplit, PersonalHistory } from './personal'
 import { SandboxHome } from './sandbox-home'
 import Landing from './landing'
 import Room from './room'
@@ -58,6 +63,7 @@ type Order = Pick<
   | 'total'
   | 'status'
   | 'uncertain'
+  | 'eventId'
   | 'delivered'
   | 'expires'
   | 'attempt'
@@ -80,6 +86,8 @@ function status(o: Order) {
     return units(o.refunded!) === units(o.total)
       ? 'Refunded'
       : 'Partially refunded'
+  if (o.eventId && o.status === 'settled')
+    return o.delivered ? 'Checked in' : 'Ready for check-in'
   if (o.delivered) return 'Delivered'
   if (o.status === 'settled') return 'Ready to deliver'
   if (['allocating', 'open'].includes(o.status) && o.expires <= o.serverTime)
@@ -600,6 +608,11 @@ function History({
           location.origin + location.pathname + '#lead/' + id + '/' + v.leader,
       })
     } else if (action === 'copy') {
+      // Older history snapshots may lack eventId. Never prefill a generic sale.
+      if (v.eventId || o.eventId) {
+        location.hash = '#event/' + (v.eventId || o.eventId)
+        return
+      }
       const {
         title,
         seller,
@@ -829,7 +842,7 @@ function History({
                           ? 'Check payment'
                           : active
                             ? 'Manage order'
-                            : o.archived
+                            : o.archived || o.eventId
                               ? 'View order'
                               : 'Review & renew'}
                       <ArrowRight />
@@ -844,15 +857,22 @@ function History({
                         Share link
                       </button>
                     )}
-                    {!pending && (
-                      <button
-                        disabled={busy}
-                        className="text"
-                        onClick={() => run('copy')}
-                      >
-                        <Copy />
-                        Duplicate
-                      </button>
+                    {o.eventId ? (
+                      <a className="text violet" href={'#event/' + o.eventId}>
+                        <Ticket />
+                        View event
+                      </a>
+                    ) : (
+                      !pending && (
+                        <button
+                          disabled={busy}
+                          className="text"
+                          onClick={() => run('copy')}
+                        >
+                          <Copy />
+                          Duplicate
+                        </button>
+                      )
                     )}
                     {closed && (
                       <button
@@ -915,6 +935,9 @@ function History({
   )
 }
 type PayerActivity = {
+  kind?: string
+  creator?: string
+  merchant?: string
   id: string
   reference: string
   title: string
@@ -948,6 +971,11 @@ type PayerActivity = {
 }
 function activityStatus(a: PayerActivity) {
   if (a.uncertain || a.status === 'pending') return 'Checking payment'
+  if (
+    a.status === 'settled' &&
+    (a.kind === 'personal' || a.kind === 'collection')
+  )
+    return 'Paid · Final'
   if (a.refundStatus === 'pending') return 'Checking refund'
   if (units(a.myRefunded || '0') > 0n)
     return (
@@ -975,7 +1003,15 @@ function activityStatus(a: PayerActivity) {
   if (a.status === 'unpaid') return 'Closed · Unpaid'
   return a.status
 }
-function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
+function BuyerActivity({
+  addr,
+  connect,
+  personal,
+}: {
+  addr: string
+  connect: Connect
+  personal: boolean
+}) {
   const [listed, setOwner] = useState('')
   const [cursor, setCursor] = useState<string | null>(null)
   const [items, setItems] = useState<PayerActivity[]>([])
@@ -1070,7 +1106,12 @@ function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
         <h1>My payments &amp; receipts</h1>
         <p>
           See every group checkout you joined with this wallet, jump back in to
-          sign, or open verified receipts.
+          sign, or open verified receipts.{' '}
+          {personal && (
+            <a href="#splits" className="violet">
+              View splits I created →
+            </a>
+          )}
         </p>
       </div>
       <div className="card">
@@ -1143,8 +1184,16 @@ function BuyerActivity({ addr, connect }: { addr: string; connect: Connect }) {
                       <div>
                         <b>{a.title}</b>
                         <small>
-                          {a.seller} · {a.reference} · Your share:{' '}
-                          {money(a.myAmount)} USDC
+                          {a.kind === 'personal' || a.kind === 'collection'
+                            ? (a.kind === 'collection'
+                                ? 'Collection'
+                                : 'Personal split') +
+                              ' · ' +
+                              (a.merchant
+                                ? short(a.merchant)
+                                : 'Unverified recipient')
+                            : a.seller}{' '}
+                          · {a.reference} · Your share: {money(a.myAmount)} USDC
                           {a.myLegs
                             ? ' (' +
                               a.myLegs
@@ -1439,18 +1488,31 @@ export default function Checkout({
   const payer = role !== undefined && role >= 0
   const demo = !!draft || offline
   const room = !!draft || liveRoom
+  const checkInRoute =
+    !mainnetMode &&
+    !offline &&
+    (route === '#checkin' || route.startsWith('#checkin/'))
+  const ticketRoute =
+    !mainnetMode &&
+    !offline &&
+    (route === '#tickets' || route.startsWith('#event/'))
+  const personalRoute =
+    !mainnetMode && !offline && ['#split', '#splits'].includes(effectiveRoute)
   const merchant =
     !room &&
     !offline &&
     !needsOnboarding &&
-    [
-      '#create',
-      '#history',
-      '#overview',
-      '#setup',
-      '#activity',
-      '#wallet',
-    ].includes(effectiveRoute)
+    (checkInRoute ||
+      [
+        '#create',
+        '#history',
+        '#tickets',
+        '#developer',
+        '#overview',
+        '#setup',
+        '#activity',
+        '#wallet',
+      ].includes(effectiveRoute))
   return (
     <>
       <header className={merchant ? 'workspace business' : 'workspace'}>
@@ -1478,6 +1540,18 @@ export default function Checkout({
                 <ShoppingBag />
                 Payments
               </a>
+              {!mainnetMode && (
+                <a
+                  href="#tickets"
+                  aria-current={
+                    effectiveRoute === '#tickets' || checkInRoute
+                      ? 'page'
+                      : undefined
+                  }
+                >
+                  <Ticket /> Tickets
+                </a>
+              )}
               <a
                 href="#create"
                 aria-current={effectiveRoute === '#create' ? 'page' : undefined}
@@ -1507,7 +1581,24 @@ export default function Checkout({
               </button>
             </nav>
           )}
-          {!room && !merchant && !needsOnboarding && (
+          {personalRoute && (
+            <nav aria-label="Personal payments">
+              <a
+                href="#split"
+                aria-current={route === '#split' ? 'page' : undefined}
+              >
+                New split
+              </a>
+              <a
+                href="#splits"
+                aria-current={route === '#splits' ? 'page' : undefined}
+              >
+                My splits
+              </a>
+              <a href="#activity">My activity</a>
+            </nav>
+          )}
+          {!room && !merchant && !needsOnboarding && !personalRoute && (
             <nav aria-label="Merchant">
               <a
                 aria-current={effectiveRoute === '#create' ? 'page' : undefined}
@@ -1615,6 +1706,36 @@ export default function Checkout({
             }}
             isMainnet={mainnetMode}
           />
+        ) : !mainnetMode && !offline && route === '#developer' ? (
+          <DeveloperKeys
+            key={addr}
+            addr={addr}
+            openWallet={() => open('wallet')}
+          />
+        ) : checkInRoute ? (
+          <CheckIn
+            key={route + addr}
+            addr={addr}
+            openWallet={() => open('wallet')}
+            eventId={route.split('/')[1]}
+          />
+        ) : ticketRoute ? (
+          <Tickets
+            key={route.startsWith('#event/') ? route : route + addr}
+            addr={addr}
+            openWallet={() => open('wallet')}
+            id={route.split('/')[1]}
+          />
+        ) : personalRoute ? (
+          route === '#split' ? (
+            <PersonalSplit addr={addr} openWallet={() => open('wallet')} />
+          ) : (
+            <PersonalHistory
+              key={addr}
+              addr={addr}
+              openWallet={() => open('wallet')}
+            />
+          )
         ) : effectiveRoute === '#wallet' && !offline ? (
           <section className="orders">
             <div className="intro sellerIntro">
@@ -1633,7 +1754,11 @@ export default function Checkout({
             />
           </section>
         ) : effectiveRoute === '#activity' && !offline ? (
-          <BuyerActivity addr={addr} connect={connect} />
+          <BuyerActivity
+            addr={addr}
+            connect={connect}
+            personal={!mainnetMode}
+          />
         ) : (effectiveRoute === '#history' || effectiveRoute === '#overview') &&
           !offline ? (
           <History
@@ -1689,7 +1814,15 @@ export default function Checkout({
             <Guide role={role} demo={demo} />
           ) : (
             <>
-              <Setup payer={payer} live={!demo} />
+              {personalRoute ? (
+                <p>
+                  Use a passkey or connect Varial on Stellar Testnet. Your
+                  wallet identifies you as the organizer. Creating a split moves
+                  no funds.
+                </p>
+              ) : (
+                <Setup payer={payer} live={!demo} />
+              )}
               {addr && (
                 <div className="box">
                   <b>Connected wallet</b>
@@ -1740,7 +1873,7 @@ export default function Checkout({
                   disabled={busy}
                   onClick={forget}
                 >
-                  {payer
+                  {payer || personalRoute
                     ? 'Forget wallet'
                     : 'Forget wallet and lock seller orders'}
                 </button>

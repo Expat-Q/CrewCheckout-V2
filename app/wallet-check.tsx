@@ -21,9 +21,11 @@ const MAINNET_USDC_ISSUER =
 
 export function SetupSteps({
   payer,
+  personal = false,
   mode = 'testnet',
 }: {
   payer: boolean
+  personal?: boolean
   mode?: 'testnet' | 'mainnet'
 }) {
   if (mode === 'mainnet') {
@@ -46,7 +48,9 @@ export function SetupSteps({
           </li>
           <li>
             {payer
-              ? 'Optional for other payment assets. Needed to receive USDC refunds. '
+              ? personal
+                ? 'Skip this if you pay with another asset. '
+                : 'Optional for other payment assets. Needed to receive USDC refunds. '
               : ''}
             Click <b>Enable USDC</b> (or add issuer below):
             <code>{MAINNET_USDC_ISSUER}</code>
@@ -79,7 +83,9 @@ export function SetupSteps({
         </li>
         <li>
           {payer
-            ? 'Optional for other payment assets. Needed to receive USDC refunds. '
+            ? personal
+              ? 'Skip this if you pay with another asset. '
+              : 'Optional for other payment assets. Needed to receive USDC refunds. '
             : ''}
           Click <b>Enable USDC</b> (or add issuer below):
           <code>{issuer}</code>
@@ -331,11 +337,12 @@ export async function checkFunds(data: Props, signal: AbortSignal) {
 }
 export function WalletCheck(
   props: Props & {
+    personal?: boolean
     report?: (result: string) => void
     connect?: () => Promise<string | undefined>
   },
 ) {
-  const { connect, report, ...data } = props
+  const { connect, report, personal, ...data } = props
   const { asset, address, amount, cap } = data
   const payer = asset !== 'receive'
   const hasPrice = units(amount) > 0n
@@ -456,7 +463,11 @@ export function WalletCheck(
       </div>
       <details>
         <summary>Wallet setup and funding</summary>
-        <SetupSteps payer={payer} mode={isMainnet ? 'mainnet' : 'testnet'} />
+        <SetupSteps
+          payer={payer}
+          personal={personal}
+          mode={isMainnet ? 'mainnet' : 'testnet'}
+        />
       </details>
     </div>
   )

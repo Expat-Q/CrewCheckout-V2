@@ -1,0 +1,152 @@
+.devGuide {
+  max-width: 1040px;
+  padding: 0 6% 84px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.devGuide header,
+.devGuide header a,
+.devCode > div,
+.devLinks {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.devGuide header,
+.devCode > div {
+  justify-content: space-between;
+}
+.devGuide header {
+  padding: 24px 0;
+  border-bottom: 1px solid #ccd9ce;
+  position: static;
+}
+.devGuide main {
+  width: 100%;
+  max-width: 770px;
+  margin: auto;
+  padding: 0;
+}
+.devHero {
+  padding: 58px 0 22px;
+}
+.devHero > span {
+  font-weight: 650;
+  color: #25634f;
+}
+.devGuide h1,
+.devGuide h2,
+.devGuide h3 {
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+.devGuide h1 {
+  font-size: clamp(38px, 7vw, 68px);
+  max-width: 640px;
+  margin: 16px 0;
+}
+.devGuide p,
+.devChoices span {
+  color: #39594e;
+  line-height: 1.65;
+  font-size: 16px;
+}
+.devChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.devChoices a {
+  display: grid;
+  gap: 10px;
+  padding: 24px;
+  background: white;
+  border: 1px solid #d3dfd1;
+  border-radius: 18px;
+}
+.devChoices a:hover {
+  border-color: currentColor;
+}
+.devChoices strong,
+.devGuide h3 {
+  font-size: 21px;
+}
+.devGuide h2 {
+  font-size: 34px;
+  margin: 0 0 20px;
+}
+.devGuide h3 {
+  margin: 32px 0 12px;
+}
+.devGuide section {
+  padding-top: 44px;
+}
+.devGuide section a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-weight: 650;
+}
+.devLinks {
+  gap: 18px;
+  margin: 18px 0;
+}
+.devCode {
+  border-radius: 16px;
+  background: #122e27;
+  color: #e5fadb;
+  padding: 16px 20px;
+  margin: 20px 0;
+}
+.devCode .sub {
+  min-height: 32px;
+  padding: 6px 10px;
+  width: auto;
+  font-size: 13px;
+}
+.devCode pre {
+  max-width: 100%;
+  overflow: auto;
+  font: 14px/1.65 monospace;
+  letter-spacing: 0;
+}
+.devGuide details {
+  padding: 18px;
+  background: white;
+  border-radius: 14px;
+}
+.devGuide summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.devGuide label {
+  display: grid;
+  gap: 10px;
+  font-weight: 600;
+}
+.devGuide input {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 500px) {
+  .devGuide header {
+    font-size: 12px;
+  }
+  .devGuide header .logo {
+    font-size: 16px;
+  }
+  .devHero {
+    padding-top: 32px;
+  }
+  .devCode {
+    padding: 12px;
+  }
+}
+.devGuide code {
+  display: inline;
+  font: 0.93em/1.5 ui-monospace, monospace;
+  color: inherit;
+}
+.devGuide pre code {
+  font: inherit;
+}

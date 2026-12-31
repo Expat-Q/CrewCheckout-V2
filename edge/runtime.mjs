@@ -49,7 +49,12 @@ const mf = new Miniflare({
 try {
   const url = await mf.ready
   const db = await mf.getD1Database('DB')
-  for (const name of ['0000_checkout', '0001_orders']) {
+  for (const name of [
+    '0000_checkout',
+    '0001_orders',
+    '0002_payer_activity',
+    '0003_ticket_inventory',
+  ]) {
     const sql = readFileSync('edge/drizzle/' + name + '.sql', 'utf8').replace(
       /^--.*$/gm,
       '',

@@ -1,10 +1,11 @@
 import { createStore } from '../service/store.mjs'
-import { createGateway } from '../service/gateway.mjs'
+import { accountLimits, createGateway } from '../service/gateway.mjs'
 import { getNetwork } from '../service/network.mjs'
 import { checkRefund } from '../service/refunds.mjs'
 import * as stellar from '../service/stellar.mjs'
 import {
   sql,
+  budget,
   now,
   checkKey,
   readOrders,
@@ -17,6 +18,15 @@ export async function transact(env, data, origin, cookie) {
   const db = env.DB
   await checkKey(env)
   const auth = await credentials(db, cookie, data.proof)
+  // An optimistic retry is still the same authenticated request.
+  let charged
+  async function permit(action, account) {
+    if (charged === account) return true
+    if (!(await budget(db, action, accountLimits[action], account)))
+      return false
+    charged = account
+    return true
+  }
   for (let pass = 0; ; pass++) {
     const state = snapshot(await readOrders(db, data))
     const sessions = new Map(auth.sessions),
@@ -62,7 +72,7 @@ export async function transact(env, data, origin, cookie) {
       key: env.CREW_ORDER_KEY,
       data: state.data,
     })
-    const run = createGateway(store, Date.now, sessions, pending)
+    const run = createGateway(store, Date.now, sessions, pending, permit)
     let result, error
     try {
       result = await run(data, origin, cookie)
@@ -77,7 +87,19 @@ export async function transact(env, data, origin, cookie) {
         e.conflict &&
         !submitted &&
         pass < 2 &&
-        ['issue', 'join', 'get', 'history', 'sign'].includes(data.action)
+        [
+          'issue',
+          'sdkCreate',
+          'sdkStatus',
+          'publishEvent',
+          'reserveTicket',
+          'personal',
+          'join',
+          'get',
+          'history',
+          'personalHistory',
+          'sign',
+        ].includes(data.action)
       )
         continue
       throw e

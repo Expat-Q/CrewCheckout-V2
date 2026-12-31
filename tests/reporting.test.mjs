@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { Keypair } from '@stellar/stellar-sdk'
 import { createStore } from '../service/store.mjs'
 import { checkKey, credentials, writeOrder } from '../edge/storage.mjs'
@@ -10,26 +9,7 @@ import { transact } from '../edge/coordinator.mjs'
 import { recover } from '../postgres/runtime.mjs'
 import { database } from '../postgres/database.mjs'
 
-function localD1(t) {
-  const db = new DatabaseSync(':memory:')
-  t.after(() => db.close())
-  for (const file of ['0000_checkout', '0001_orders', '0002_payer_activity'])
-    db.exec(readFileSync('edge/drizzle/' + file + '.sql', 'utf8'))
-  return {
-    prepare(sql) {
-      const st = db.prepare(sql)
-      function bind(...args) {
-        return {
-          bind,
-          run: () => st.run(...args),
-          first: () => st.get(...args),
-          all: () => ({ results: st.all(...args) }),
-        }
-      }
-      return bind()
-    },
-  }
-}
+import { localD1 } from './fixtures/local-d1.mjs'
 async function verify(DB) {
   const key = randomBytes(32).toString('hex')
   const env = { DB, CREW_ORDER_KEY: key }

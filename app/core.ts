@@ -41,6 +41,8 @@ export type Share = {
   signed?: boolean
 }
 export type View = {
+  kind?: 'merchant' | 'personal' | 'collection'
+  creator?: string
   refundHistory?: Array<{ amount: string; ledger: number; hash: string }>
   refunded?: string
   refund?: {
@@ -57,6 +59,12 @@ export type View = {
   revision?: number
   confirmedAt?: number
   receivedAt?: number
+  eventId?: string
+  admission?: string
+  venue?: string
+  startsAt?: number
+  eventTime?: string
+  timeZone?: string
   eventDate?: string
   quantity?: string
   delivery?: string

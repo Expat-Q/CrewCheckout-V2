@@ -119,13 +119,30 @@ export function database(url) {
   async function install() {
     await installBase()
     const { rows } = await pool.query(
-      "SELECT to_regclass('crew_payer_shares') IS NOT NULL AS installed",
+      `SELECT to_regclass('crew_payer_shares') IS NOT NULL AS installed,
+              to_regclass('crew_ticket_buyer') IS NOT NULL AS tickets`,
     )
     if (!rows[0].installed)
       await pool.query(`
       SELECT pg_advisory_xact_lock(720941454);
       CREATE INDEX IF NOT EXISTS crew_payer_shares ON crew_order USING gin
         (((payload::json #>> '{crew,0,body}')::jsonb -> 'shares') jsonb_path_ops);
+    `)
+    if (!rows[0].tickets)
+      await pool.query(`
+      SELECT pg_advisory_xact_lock(720941455);
+      CREATE INDEX IF NOT EXISTS crew_ticket_slot ON crew_order(
+        network,merchant,rtrim(ref,'0123456789'),
+        CAST(substr(ref,length(rtrim(ref,'0123456789'))+1) AS numeric) DESC
+      ) WHERE ref ~ '^tk-[0-9a-f]{24}-[0-4]-[0-9]{1,2}-[0-9]+$';
+      CREATE UNIQUE INDEX IF NOT EXISTS crew_ticket_buyer ON crew_order(
+        network,
+        (((payload::json #>> '{crew,0,body}')::json ->> 'eventId')),
+        (((payload::json #>> '{crew,0,body}')::json ->> 'ticketBuyer'))
+      ) WHERE (payload::json #>> '{crew,0,body}')::json ->> 'ticketGeneration' IS NOT NULL
+        AND (payload::json #>> '{crew,0,body}')::json ->> 'status' NOT IN ('settled','failed','unpaid')
+        AND ((payload::json #>> '{crew,0,body}')::json ->> 'status' NOT IN ('expired','cancelled')
+          OR payload::json #>> '{crew,0,hash}' IS NOT NULL);
     `)
   }
 

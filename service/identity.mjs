@@ -7,7 +7,16 @@ import { getNetwork } from './network.mjs'
 
 const localPending = new Map()
 const actions = {
+  sdkRotate:
+    'Replace my Testnet API key. Allow checkout creation and SDK payment status for 7 days. Never share this key.',
+  sdkRevoke: 'Revoke my Testnet API key immediately',
+  publishEvent: 'Publish ticket types and prices',
+  myEvents: 'View my ticket links',
+  myTickets: 'Recover my private ticket links',
+  reserveTicket: 'Hold one ticket for 15 minutes. No payment.',
   issue: 'Create a merchant invoice',
+  personal: 'Create a personal payment link',
+  personalHistory: 'View my personal splits',
   receipt: 'Identify my share on a paid order',
   archive: 'Archive my closed order',
   unarchive: 'Return my archived order to history',
@@ -75,6 +84,49 @@ function context(intent) {
   if (intent.reference) lines.push('Order ' + display(intent.reference))
   if (Number.isSafeInteger(intent.attempt))
     lines.push('Attempt ' + intent.attempt)
+  if (intent.action === 'personal') {
+    lines.push(
+      intent.creator === intent.merchant
+        ? 'Collect contributions in my wallet'
+        : 'Split a payment to another wallet',
+      'Recipient ' + display(intent.merchant),
+      'Label ' + display(intent.seller),
+      'For ' + display(intent.title),
+      'Total ' + display(intent.total) + ' ' + assetName,
+      'Valid for ' + Number(intent.minutes) + ' minutes',
+      'Personal payments are final once settled.',
+    )
+  }
+  if (intent.action === 'publishEvent') {
+    lines.push(
+      display(intent.title),
+      display(intent.venue),
+      display(intent.eventDate) +
+        ' ' +
+        display(intent.eventTime) +
+        ' ' +
+        display(intent.timeZone),
+      intent.salesClose
+        ? 'Close sales ' + display(intent.salesClose)
+        : 'Close sales 15 minutes before the event',
+    )
+    if (Array.isArray(intent.tiers))
+      for (const t of intent.tiers.slice(0, 5))
+        lines.push(
+          display(t?.name) +
+            ' ' +
+            Number(t.capacity) +
+            ' at ' +
+            display(t.price) +
+            ' ' +
+            assetName,
+        )
+  }
+  if (intent.action === 'reserveTicket')
+    lines.push(
+      'Event ' + display(intent.id),
+      'Ticket type ' + (Number(intent.tier) + 1),
+    )
   if (intent.action === 'issue') {
     lines.push(
       'Seller ' + display(intent.seller),

@@ -1,0 +1,48 @@
+.orders.personalSplit {
+  max-width: 620px;
+  overflow-wrap: anywhere;
+}
+.personalSplit .options button {
+  min-height: 44px;
+  padding-inline: 6px;
+}
+.personalSplit .pair {
+  align-items: flex-end;
+}
+.personalSplit .spread {
+  margin-bottom: 8px;
+}
+.personalSplit .issueFooter p {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.personalSplit code {
+  display: block;
+  padding-top: 8px;
+  color: var(--pine);
+}
+.personalSplit .text {
+  min-height: 36px;
+}
+.personalSplit .linkRow > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.personalSplit .linkRow button.text {
+  width: auto;
+  border: none;
+  display: inline-flex;
+  padding: 8px 4px;
+}
+.personalSplit .linkRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+@media (max-width: 510px) {
+  .personalSplit .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

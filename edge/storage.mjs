@@ -1,9 +1,11 @@
+import { slotKeys, pgInventory, d1Inventory } from '../service/ticket-inventory.mjs'
 import {
   summaryQuery,
   formatSummary,
   slots,
   payerPath,
 } from '../service/reporting.mjs'
+import { personalOwner } from '../service/checkout-context.mjs'
 import { retention } from '../service/retention.mjs'
 import { getNetwork } from '../service/network.mjs'
 import { createHash } from './crypto.mjs'
@@ -80,7 +82,59 @@ export async function merchantSummary(db, merchant, ts) {
 }
 
 export async function readOrders(db, intent) {
-  const { id, merchant, reference, action } = intent
+  const { id, reference } = intent
+  let { merchant, action } = intent
+  if (['sdkCreate', 'sdkStatus', 'sdkRotate', 'sdkRevoke'].includes(action)) {
+    if (typeof merchant !== 'string' || !/^G[A-Z2-7]{55}$/.test(merchant))
+      return []
+    const config = await sql(
+      db,
+      'SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND ref=?',
+      netId(),
+      'sdk/' + merchant,
+      'v1',
+    ).first()
+    if (!config) return []
+    if (
+      !['sdkCreate', 'sdkStatus'].includes(action) ||
+      typeof reference !== 'string'
+    )
+      return [config]
+    const order = await sql(
+      db,
+      'SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND ref=?',
+      netId(),
+      merchant,
+      reference.toLowerCase(),
+    ).first()
+    return order ? [config, order] : [config]
+  }
+  if (action === 'publishEvent' || action === 'myEvents') {
+    if (typeof merchant !== 'string' || !/^G[A-Z2-7]{55}$/.test(merchant))
+      return []
+    merchant = 'events/' + merchant
+    if (action === 'publishEvent') {
+      if (typeof intent.requestId !== 'string') return []
+      const row = await sql(
+        db,
+        'SELECT version,payload FROM crew_order WHERE network=? AND merchant=? AND ref=?',
+        netId(),
+        merchant,
+        digest(intent.requestId),
+      ).first()
+      return row ? [row] : []
+    }
+    action = 'history'
+  }
+  if (action === 'personal' || action === 'personalHistory') {
+    if (
+      typeof intent.creator !== 'string' ||
+      !/^G[A-Z2-7]{55}$/.test(intent.creator)
+    )
+      return []
+    merchant = personalOwner(intent.creator)
+    action = action === 'personal' ? 'issue' : 'history'
+  }
   const net = netId()
   if (['logout', 'challenge'].includes(action)) return []
   if (action === 'activity') {
@@ -159,6 +213,38 @@ export async function readOrders(db, intent) {
     net,
     id,
   ).first()
+  if (row && ['event', 'reserveTicket', 'myTickets'].includes(action)) {
+    const e = JSON.parse(JSON.parse(row.payload).crew[0].body)
+    if (e.status === 'catalog') {
+      const prefix = 'tk-' + digest(id).slice(0, 24) + '-'
+      const sales = await sql(
+        db,
+        db.dialect === 'postgres' ? pgInventory : d1Inventory,
+        slotKeys(e, prefix),
+        net,
+        e.merchant,
+      ).all()
+      if (
+        action === 'reserveTicket' &&
+        typeof intent.requestId === 'string' &&
+        typeof intent.buyer === 'string'
+      ) {
+        const request = digest(
+          JSON.stringify([id, intent.buyer, intent.requestId]),
+        ).slice(0, 32)
+        const prior = await sql(
+          db,
+          'SELECT id,version,payload FROM crew_order WHERE network=? AND merchant=? AND id=(SELECT owner FROM crew_claim WHERE claim=?)',
+          net,
+          e.merchant,
+          net + '/' + e.merchant + '/' + digest(request),
+        ).first()
+        if (prior && !sales.results.some((r) => r.id === prior.id))
+          sales.results.push(prior)
+      }
+      return [row, ...sales.results]
+    }
+  }
   return row ? [row] : []
 }
 
@@ -298,12 +384,12 @@ export async function credentials(db, cookie, proof) {
   }
 }
 
-export async function budget(db, action, limit) {
+export async function budget(db, action, limit, account) {
   return !!(await sql(
     db,
     'INSERT INTO crew_budget VALUES(?,?,1) ON CONFLICT(minute,action) DO UPDATE SET used=used+1 WHERE used<? RETURNING used',
     Math.floor(now() / 60),
-    action,
+    account ? action + '/' + digest(netId() + '/' + account) : action,
     limit,
   ).first())
 }

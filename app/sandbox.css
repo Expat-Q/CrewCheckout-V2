@@ -17,7 +17,7 @@
   flex-wrap: wrap;
 }
 .lab main {
-  max-width: 920px;
+  max-width: 1080px;
   margin: 7vh auto;
 }
 .lab h1 {
@@ -34,7 +34,7 @@
 }
 .labChoices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 22px;
   margin: 32px 0;
 }
@@ -73,7 +73,7 @@
 .lab p {
   font-size: 16px;
 }
-@media (max-width: 700px) {
+@media (max-width: 860px) {
   .labChoices {
     grid-template-columns: 1fr;
   }
